@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>HWBench</title>
+<link rel="stylesheet" href="uplot.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand" aria-label="HWBench"><span>HW</span>BENCH</div>
+  <nav id="nav" aria-label="Telas">
+    <button data-view="monitor" aria-current="page">Monitorar</button>
+    <button data-view="records">Registros</button>
+    <button data-view="compare">Comparar</button>
+  </nav>
+  <span id="rec-badge" class="rec-badge" hidden></span>
+  <span id="demo-badge" class="demo-badge" hidden>Dados simulados</span>
+  <div id="status" class="status" role="status"><i></i><span>Conectando…</span></div>
+</header>
+
+<main>
+  <section id="monitor">
+    <div id="help" class="help" hidden></div>
+    <div id="live" hidden>
+      <div id="banner" class="notice warning" hidden></div>
+      <form id="recorder" class="recorder" autocomplete="off"></form>
+      <div id="hardware" class="hardware"></div>
+      <div class="split">
+        <div id="live-charts" class="board"></div>
+        <div id="live-table" class="sensors"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="records" hidden></section>
+  <section id="record" hidden></section>
+  <section id="compare" hidden></section>
+</main>
+
+<div id="tip" class="tip" hidden></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<dialog id="dialog"></dialog>
+
+<script src="uplot.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
