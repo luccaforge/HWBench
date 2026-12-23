@@ -58,6 +58,7 @@ $('#nav').addEventListener('click', guard(async e => {
   const target = e.target.closest('button')?.dataset.view;
   if (target === 'records') await openRecords();
   else if (target === 'compare') await openCompare();
+  else if (target === 'settings') await openSettings();
   else if (target) show(target);
 }));
 
@@ -537,7 +538,46 @@ function renderComparison(root, { result, before, after }) {
   else charts.replaceWith(h('div', { class: 'notice' }, 'Os dois registros não têm nenhum sensor em comum.'));
 }
 
+// ================= Configurações =================
+const setup = { version: '', settings: null, update: null };
+function updateText(u) {
+  if (!u) return document.body.dataset.demo ? 'A demonstração não procura atualizações.' : 'Esta cópia não foi instalada pelo instalador, então não se atualiza sozinha.';
+  return {
+    idle: 'Ainda não procurou atualizações.', checking: 'Procurando atualizações…', upToDate: 'Você está na versão mais recente.',
+    downloading: `Baixando a versão ${u.version}… ${u.percent}%`, failed: u.error,
+    ready: `A versão ${u.version} está pronta. ` + (setup.settings.autoUpdate ? 'Ela entra quando você sair do programa ou agora, se reiniciar.' : 'Reinicie para instalar.'),
+  }[u.phase];
+}
+function renderUpdate() {
+  const u = setup.update, box = $('#update-row');
+  $('#update-badge').hidden = u?.phase !== 'ready';
+  if (!box) return;
+  const busy = u?.phase === 'checking' || u?.phase === 'downloading';
+  box.replaceChildren(h('div', {}, h('b', {}, 'Versão ' + setup.version), h('p', { role: 'status' }, updateText(u))),
+    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: guard(() => call('openReleases')) }, 'Ver novidades'),
+      u?.phase === 'ready' ? h('button', { class: 'btn primary', onclick: guard(() => call('applyUpdate')) }, 'Reiniciar e atualizar')
+        : u && h('button', { class: 'btn', disabled: busy, onclick: guard(() => call('checkUpdate')) }, 'Procurar atualização')));
+}
+async function openSettings() {
+  Object.assign(setup, await call('settings'));
+  const option = (key, title, text) => {
+    const input = h('input', { type: 'checkbox', role: 'switch', checked: setup.settings[key], onchange: guard(async () => {
+      try { Object.assign(setup, await call('saveSettings', { [key]: input.checked })); }
+      finally { input.checked = setup.settings[key]; renderUpdate(); }
+    }) });
+    return h('label', { class: 'option' }, h('div', {}, h('b', {}, title), h('p', {}, text)), input);
+  };
+  $('#settings').replaceChildren(h('div', { class: 'head' }, h('h1', {}, 'Configurações')), h('div', { class: 'options' },
+    option('keepInBackground', 'Continuar em segundo plano ao fechar', 'O X só esconde a janela: o HWBench fica ao lado do relógio e a gravação não para. Para encerrar, clique com o botão direito no ícone e escolha Sair.'),
+    option('autoUpdate', 'Atualizar automaticamente', 'Procura versões novas no GitHub, baixa e instala quando você sai do programa. Nunca interrompe uma gravação.'),
+    h('div', { class: 'option', id: 'update-row' })));
+  renderUpdate();
+  show('settings');
+}
+$('#update-badge').addEventListener('click', guard(openSettings));
+
 // ================= Início =================
+on('update', u => { setup.update = u; renderUpdate(); });
 on('state', setState);
 on('catalog', setCatalog);
 on('tick', onTick);
@@ -550,3 +590,5 @@ if (first.demo) { document.body.dataset.demo = '1'; $('#demo-badge').hidden = fa
 setCatalog(first.catalog);
 setRecording(first.recording);
 setState(first.state);
+Object.assign(setup, await call('settings')); // a busca pode ter terminado antes de a tela abrir
+renderUpdate();

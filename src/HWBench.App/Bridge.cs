@@ -12,15 +12,24 @@ namespace HWBench.App;
 /// <summary>Troca mensagens JSON entre a interface e o núcleo.</summary>
 public sealed class Bridge
 {
-    private readonly Window _window;
+    public static readonly Version AppVersion = typeof(Bridge).Assembly.GetName().Version!;
+
+    private Window? _window;
     private readonly MonitorEngine _engine;
     private readonly SessionStore _store;
     private readonly bool _demo;
+    private readonly SettingsStore _settings;
+    private readonly Updater? _updater;
     private CoreWebView2? _web;
 
-    public Bridge(Window window, MonitorEngine engine, SessionStore store, bool demo)
+    public event Action<AppSettings>? SettingsChanged;
+    public event Action? RestartRequested;
+
+    /// <param name="updater">Nulo quando esta cópia não pode se atualizar.</param>
+    public Bridge(MonitorEngine engine, SessionStore store, bool demo, SettingsStore settings, Updater? updater)
     {
-        (_window, _engine, _store, _demo) = (window, engine, store, demo);
+        (_engine, _store, _demo, _settings, _updater) = (engine, store, demo, settings, updater);
+        if (updater is not null) updater.Changed += s => Push("update", s);
         engine.StateChanged += s => Push("state", s);
         engine.CatalogChanged += c => Push("catalog", c);
         engine.Ticked += t => Push("tick", t);
@@ -33,16 +42,16 @@ public sealed class Bridge
         engine.Failed += m => Push("error", m);
     }
 
-    public void Attach(CoreWebView2 web)
+    public void Attach(Window window, CoreWebView2 web)
     {
-        _web = web;
+        (_window, _web) = (window, web);
         web.WebMessageReceived += async (_, e) => await Handle(e.WebMessageAsJson);
     }
 
     private void Push(string type, object? data)
     {
         var json = JsonSerializer.Serialize(new { type, data }, SessionStore.Json);
-        _window.Dispatcher.BeginInvoke(() => Post(json));
+        _window?.Dispatcher.BeginInvoke(() => Post(json));
     }
 
     private void Post(string json)
@@ -118,10 +127,29 @@ public sealed class Bridge
                 Directory.CreateDirectory(_store.Folder);
                 Process.Start(new ProcessStartInfo(_store.Folder) { UseShellExecute = true })?.Dispose();
                 return null;
+            case "settings":
+                return Settings();
+            case "saveSettings":
+                var saved = _settings.Update(s => s with { KeepInBackground = Flag(a, "keepInBackground", s.KeepInBackground), AutoUpdate = Flag(a, "autoUpdate", s.AutoUpdate) });
+                SettingsChanged?.Invoke(saved);
+                return Settings();
+            case "checkUpdate":
+                if (_updater is not null) await _updater.CheckAsync();
+                return Settings();
+            case "applyUpdate":
+                if (_engine.Current.Recording is not null) throw new InvalidOperationException("Pare a gravação antes de atualizar.");
+                if (_updater?.InstallerPath is null) throw new InvalidOperationException("Nenhuma atualização foi baixada ainda.");
+                RestartRequested?.Invoke();
+                return null;
+            case "openReleases":
+                Process.Start(new ProcessStartInfo(Updater.ReleasesPage) { UseShellExecute = true })?.Dispose();
+                return null;
             default:
                 throw new InvalidOperationException("Comando desconhecido: " + cmd);
         }
     }
+
+    private object Settings() => new { version = AppVersion.ToString(3), settings = _settings.Current, update = _updater?.Status };
 
     private async Task<string?> Export(string id)
     {
@@ -146,6 +174,9 @@ public sealed class Bridge
         var name = Text(a, "name", 120);
         return name.Length > 0 ? name : $"Registro de {DateTime.Now:dd/MM HH:mm}";
     }
+
+    private static bool Flag(JsonElement a, string name, bool fallback) =>
+        a.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : fallback;
 
     private static double? Number(JsonElement a, string name) =>
         a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;

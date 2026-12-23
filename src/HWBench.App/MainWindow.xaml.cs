@@ -1,8 +1,8 @@
+using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using HWBench.Core;
 using Microsoft.Web.WebView2.Core;
 
 namespace HWBench.App;
@@ -14,16 +14,48 @@ public partial class MainWindow : Window
 
     private readonly Bridge _bridge;
     private readonly string _browserData;
+    private bool _quitting;
 
-    public MainWindow(MonitorEngine engine, SessionStore store, bool demo, string browserData)
+    /// <summary>Diz se fechar a janela deve só escondê-la.</summary>
+    public Func<bool> HideOnClose { get; set; } = () => false;
+    public event Action? Hidden;
+
+    public MainWindow(Bridge bridge, bool demo, string browserData)
     {
         InitializeComponent();
         if (demo) Title = WindowTitle + " (demonstração)";
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         _browserData = browserData;
-        _bridge = new Bridge(this, engine, store, demo);
+        _bridge = bridge;
         Loaded += async (_, _) => await OpenPage();
+    }
+
+    /// <summary>Traz a janela de volta, esteja escondida, minimizada ou atrás de outra.</summary>
+    public void Reveal()
+    {
+        if (_quitting) return;
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    public void PrepareToQuit() => _quitting = true;
+
+    public void Quit()
+    {
+        _quitting = true;
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        // Com a interface quebrada, esconder só deixaria um programa inútil aberto.
+        if (e.Cancel || _quitting || Problem.IsVisible || !HideOnClose()) return;
+        e.Cancel = true;
+        Hide();
+        Hidden?.Invoke();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -58,7 +90,7 @@ public partial class MainWindow : Window
         // A interface é local: nada deve navegar para fora nem abrir janelas.
         core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Origin, StringComparison.Ordinal);
         core.NewWindowRequested += (_, e) => e.Handled = true;
-        _bridge.Attach(core);
+        _bridge.Attach(this, core);
         core.Navigate(Origin + "index.html");
     }
 

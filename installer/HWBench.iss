@@ -44,15 +44,25 @@ Name: "{autodesktop}\HWBench"; Filename: "{app}\HWBench.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\HWBench.exe"; Description: "{cm:LaunchProgram,HWBench}"; Flags: nowait postinstall skipifsilent
+; Usado pelo botão "Reiniciar e atualizar" do próprio programa.
+Filename: "{app}\HWBench.exe"; Flags: nowait; Check: Reopen
 
 [UninstallDelete]
-; Só o cache da interface. Os registros do usuário ficam.
+; Só o cache da interface, as configurações e as atualizações baixadas. Os registros do usuário ficam.
+Type: files; Name: "{localappdata}\HWBench\config.json"
+Type: files; Name: "{localappdata}\HWBench\demo\config.json"
+Type: filesandordirs; Name: "{localappdata}\HWBench\atualizacao"
 Type: filesandordirs; Name: "{localappdata}\HWBench\webview"
 Type: filesandordirs; Name: "{localappdata}\HWBench\demo\webview"
 
 [Code]
 const
   WebView2Key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+function Reopen: Boolean;
+begin
+  Result := ExpandConstant('{param:REABRIR|0}') = '1';
+end;
 
 function HasVersion(Root: Integer; Key: String): Boolean;
 var
