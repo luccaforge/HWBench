@@ -14,7 +14,7 @@ const DEFAULT_CHART = ['gpuTemp', 'gpuHotspot', 'cpuTemp', 'gpuPower', 'cpuPower
 class Selection {
   constructor(name) {
     this.name = name;
-    try { this.colors = new Map(JSON.parse(localStorage.getItem(name)) ?? []); this.saved = this.colors.size > 0; }
+    try { this.colors = new Map(JSON.parse(localStorage.getItem(name)) ?? []); }
     catch { this.colors = new Map(); }
   }
   /** Primeira cor livre entre os sensores que dividem o mesmo gráfico. */
@@ -88,7 +88,7 @@ function setState(state) {
   live.state = state;
   const [cls, text] = STATUS[state];
   $('#status').className = 'status ' + cls;
-  $('#status span').textContent = document.body.dataset.demo ? 'Demonstração' : text;
+  $('#status span').textContent = $('#status').title = document.body.dataset.demo ? 'Demonstração' : text;
   renderConnection();
   renderRecorder();
 }
@@ -220,12 +220,12 @@ function updateHardware() { for (const f of hardwareParts) f(live.last); }
 
 // ----- Gravação -----
 const draft = { name: '', ambient: '', minutes: Number(localStorage.getItem('minutos') ?? 10) };
-let recorderMode = null, recParts = null;
+let recorderMode = null, recParts = null, starting = false;
 
 function renderRecorder() {
   const form = $('#recorder'), r = live.recording, mode = r ? 'on' : 'off';
   $('#rec-badge').hidden = !r;
-  if (r) $('#rec-badge').textContent = 'Gravando ' + clock(r.elapsed);
+  if (r) $('#rec-badge b').textContent = clock(r.elapsed);
   if (mode !== recorderMode) {
     recorderMode = mode;
     form.classList.toggle('active', !!r);
@@ -235,7 +235,7 @@ function renderRecorder() {
     recParts.clock.textContent = clock(r.elapsed);
     recParts.info.textContent = (r.limit ? `Para sozinho em ${clock(Math.max(0, r.limit - r.elapsed))}` : 'Sem tempo definido') + `, ${num(r.samples)} ${r.samples === 1 ? 'leitura' : 'leituras'}`;
     if (r.limit) recParts.bar.style.width = Math.min(100, r.elapsed / r.limit * 100) + '%';
-  } else recParts.start.disabled = live.state !== 'connected';
+  } else recParts.start.disabled = starting || live.state !== 'connected';
 }
 
 function buildIdle(form) {
@@ -254,22 +254,33 @@ function buildIdle(form) {
     h('div', { class: 'field' }, h('span', {}, 'Parar depois de'), segments), start);
   form.onsubmit = guard(async e => {
     e.preventDefault();
-    const recording = await call('start', { name: draft.name, ambient: parseAmbient(ambient), limitSeconds: draft.minutes * 60 || null });
-    live.recStart = Date.now() / 1000;
-    draft.name = '';
-    setRecording(recording);
+    if (starting) return;
+    starting = true;
+    try {
+      const recording = await call('start', { name: draft.name, ambient: parseAmbient(ambient), limitSeconds: draft.minutes * 60 || null });
+      live.recStart = Date.now() / 1000;
+      draft.name = '';
+      setRecording(recording);
+    } finally { starting = false; renderRecorder(); }
   });
 }
 
 function buildActive(form, r) {
+  // Aparece no lugar de "Iniciar gravação": o segundo clique de um clique duplo não pode encerrar tudo.
+  const stop = h('button', { class: 'btn stop', disabled: true }, 'Parar e salvar');
+  setTimeout(() => { stop.disabled = false; }, 1000);
   recParts = { clock: h('span'), info: h('span'), bar: h('i') };
   form.replaceChildren(h('div', { class: 'clock' }, h('i', { class: 'dot' }), recParts.clock),
     h('div', { class: 'about' }, h('b', {}, r.name), recParts.info, r.limit && h('div', { class: 'progress' }, recParts.bar)),
-    h('button', { class: 'btn stop' }, 'Parar e salvar'));
+    stop);
   form.onsubmit = guard(async e => {
     e.preventDefault();
-    try { await finished(await call('stop')); }
-    catch (error) { setRecording((await call('init')).recording); throw error; }
+    if (stop.disabled) return;
+    stop.disabled = true;
+    let meta;
+    try { meta = await call('stop'); }
+    catch (error) { setRecording((await call('init')).recording); stop.disabled = false; throw error; }
+    await finished(meta);
   });
 }
 
@@ -305,7 +316,7 @@ async function openRecords() {
   };
   const cell = (s, slot) => {
     const x = s.highlights.find(q => q.slot === slot);
-    return h('td', {}, x ? [num(x.stats.avg, 1) + ' °C ', h('small', {}, 'máx. ' + num(x.stats.max, 1))] : '–');
+    return h('td', {}, x ? [num(x.stats.avg, 1) + ` ${x.unit} `, h('small', {}, 'máx. ' + num(x.stats.max, 1))] : '–');
   };
   const rows = sessions.map(s => h('tr', {},
     h('td', {}, h('input', { type: 'checkbox', checked: picked.has(s.id), 'aria-label': 'Marcar ' + s.name, onchange: e => {
@@ -361,7 +372,7 @@ async function openRecord(id) {
 
   const charts = h('div', { class: 'board' }), list = h('div', { class: 'sensors' });
   const tiles = meta.highlights.filter(x => TEMP_SLOTS.includes(x.slot)).map(x => h('div', { class: 'tile' }, h('h3', {}, SLOT_NAMES[x.slot]),
-    h('div', { class: 'value' }, num(x.stats.avg, 1), h('small', {}, ' °C em média')),
+    h('div', { class: 'value' }, num(x.stats.avg, 1), h('small', {}, ` ${x.unit} em média`)),
     h('div', { class: 'range' }, 'mín. ', h('b', {}, num(x.stats.min, 1)), '  máx. ', h('b', {}, num(x.stats.max, 1)))));
   root.replaceChildren(
     h('div', { class: 'head' }, h('button', { class: 'btn', onclick: guard(openRecords) }, '← Registros'), h('h1', {}, 'Registro'),
@@ -392,11 +403,11 @@ async function openRecord(id) {
   draw();
 }
 
-/** Os destaques não guardam a chave do sensor; localiza pelo nome e pela peça. */
+/** Destaques anteriores à versão 1.2.0 não guardam a chave do sensor; localiza pelo nome e pela peça. */
 function defaultKeys(series, highlights) {
   const keys = DEFAULT_CHART.map(slot => {
     const x = highlights.find(q => q.slot === slot);
-    return x && series.find(s => s.info.label === x.label && s.info.unit === x.unit && slot.startsWith(s.info.hardware))?.info.key;
+    return x && series.find(s => x.key ? s.info.key === x.key : s.info.label === x.label && s.info.unit === x.unit && slot.startsWith(s.info.hardware))?.info.key;
   }).filter(Boolean);
   if (keys.length || !series.length) return keys;
   return [(series.find(s => s.info.type === 'temp') ?? series[0]).info.key];
@@ -487,12 +498,12 @@ function renderComparison(root, { result, before, after }) {
   const cards = TEMP_SLOTS.filter(s => bySlot.has(s)).map(slot => {
     const r = bySlot.get(slot), main = r.adjusted ?? r.delta, line = (t, d) => [h('dt', {}, t), h('dd', {}, d)];
     return h('button', { class: 'result', title: 'Ver no gráfico', onclick: () => pick(r.key, true) }, h('h3', {}, SLOT_NAMES[slot]),
-      h('div', { class: 'delta' }, signed(r.info, main.avg), h('small', {}, ' °C')),
+      h('div', { class: 'delta' }, signed(r.info, main.avg), h('small', {}, ' ' + r.info.unit)),
       h('div', {}, h('span', { class: 'verdict ' + r.verdict }, VERDICTS[r.verdict]), r.adjusted && h('span', { class: 'how' }, ', descontando o ambiente')),
-      h('dl', {}, r.adjusted ? line('Diferença medida', signed(r.info, r.delta.avg) + ' °C') : [],
-        line('Média', `${val(r.info, r.before.avg)} → ${val(r.info, r.after.avg)} °C`),
-        line('Máxima', `${val(r.info, r.before.max)} → ${val(r.info, r.after.max)} °C`),
-        line('Mínima', `${val(r.info, r.before.min)} → ${val(r.info, r.after.min)} °C`)));
+      h('dl', {}, r.adjusted ? line('Diferença medida', `${signed(r.info, r.delta.avg)} ${r.info.unit}`) : [],
+        line('Média', `${val(r.info, r.before.avg)} → ${val(r.info, r.after.avg)} ${r.info.unit}`),
+        line('Máxima', `${val(r.info, r.before.max)} → ${val(r.info, r.after.max)} ${r.info.unit}`),
+        line('Mínima', `${val(r.info, r.before.min)} → ${val(r.info, r.after.min)} ${r.info.unit}`)));
   });
 
   const charts = h('div', { class: 'board' }), list = h('div', { class: 'sensors' });

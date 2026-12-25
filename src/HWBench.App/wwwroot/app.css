@@ -39,6 +39,16 @@ nav button[aria-current] { color: var(--text); border-bottom-color: var(--accent
 main { flex: 1; overflow: auto; scrollbar-gutter: stable; }
 section { padding: 20px 24px 40px; max-width: 1760px; margin: 0 auto; }
 
+/* O cabeçalho precisa caber mesmo com todos os avisos ao mesmo tempo. */
+.narrow { display: none; }
+.rec-badge b { font-weight: 400; }
+@media (max-width: 1100px) {
+  .top .wide, .status span { display: none; }
+  .top .narrow { display: inline; }
+}
+
+@media (max-width: 780px) { .brand { display: none; } }
+
 /* Controles */
 .btn { background: var(--raised); padding: 9px 16px; border-radius: 6px; white-space: nowrap; }
 .btn:hover:not(:disabled) { background: var(--hover); }
@@ -247,10 +257,10 @@ dialog .btn.stop { background: var(--rec); }
   section { padding: 14px 14px 32px; }
   .top { padding: 0 14px; gap: 10px; }
   .brand { margin-right: 0; }
-  nav button { padding: 0 9px; }
+  nav { gap: 0; }
+  nav button { padding: 0 7px; font-size: 15px; }
   .hardware { grid-template-columns: minmax(0, 1fr); }
   .option:not(label) { flex-wrap: wrap; }
   .versus { grid-template-columns: 1fr; }
   .swap { justify-self: center; transform: rotate(90deg); }
-  .status span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 }

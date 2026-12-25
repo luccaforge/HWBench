@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 
 namespace HWBench.App;
 
@@ -14,10 +15,14 @@ public partial class MainWindow : Window
 
     private readonly Bridge _bridge;
     private readonly string _browserData;
+    private readonly Queue<DateTime> _failures = new();
+    private WebView2? _web;
     private bool _quitting;
 
     /// <summary>Diz se fechar a janela deve só escondê-la.</summary>
     public Func<bool> HideOnClose { get; set; } = () => false;
+    /// <summary>Última etapa antes de sair. Falso cancela a saída.</summary>
+    public Func<bool> ReadyToQuit { get; set; } = () => true;
     public event Action? Hidden;
 
     public MainWindow(Bridge bridge, bool demo, string browserData)
@@ -29,6 +34,7 @@ public partial class MainWindow : Window
         _browserData = browserData;
         _bridge = bridge;
         Loaded += async (_, _) => await OpenPage();
+        IsVisibleChanged += (_, _) => AdjustMemory();
     }
 
     /// <summary>Traz a janela de volta, esteja escondida, minimizada ou atrás de outra.</summary>
@@ -52,7 +58,15 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         // Com a interface quebrada, esconder só deixaria um programa inútil aberto.
-        if (e.Cancel || _quitting || Problem.IsVisible || !HideOnClose()) return;
+        if (e.Cancel) return;
+        if (_quitting || Problem.Visibility == Visibility.Visible || !HideOnClose())
+        {
+            if (ReadyToQuit()) return;
+            e.Cancel = true;
+            _quitting = false;
+            Dispatcher.BeginInvoke(Reveal); // a janela só pode reaparecer depois que o fechamento for cancelado
+            return;
+        }
         e.Cancel = true;
         Hide();
         Hidden?.Invoke();
@@ -67,20 +81,27 @@ public partial class MainWindow : Window
 
     private async Task OpenPage()
     {
+        var web = _web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(8, 8, 11) };
         try
         {
+            Root.Children.Insert(0, web);
             var environment = await CoreWebView2Environment.CreateAsync(null, _browserData);
-            await Web.EnsureCoreWebView2Async(environment);
+            await web.EnsureCoreWebView2Async(environment);
         }
         catch (Exception e)
         {
-            Web.Visibility = Visibility.Collapsed;
-            Problem.Text = "Não foi possível abrir a interface. O HWBench precisa do Microsoft Edge WebView2 Runtime, que já vem no Windows 11.\n\nDetalhe: " + e.Message;
-            Problem.Visibility = Visibility.Visible;
+            Log.Write("Falha ao abrir a interface: " + e);
+            ShowProblem("Não foi possível abrir a interface. O HWBench precisa do Microsoft Edge WebView2 Runtime, que já vem no Windows 11.\n\nDetalhe: " + e.Message);
             return;
         }
 
-        var core = Web.CoreWebView2;
+        var core = web.CoreWebView2;
+        core.ProcessFailed += (_, e) =>
+        {
+            var kind = e.ProcessFailedKind;
+            Log.Write($"Processo da interface falhou: {kind}, {e.Reason}, código {e.ExitCode}");
+            Dispatcher.BeginInvoke(() => Recover(web, kind)); // o controle não pode ser refeito dentro do próprio evento
+        };
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
@@ -92,6 +113,55 @@ public partial class MainWindow : Window
         core.NewWindowRequested += (_, e) => e.Handled = true;
         _bridge.Attach(this, core);
         core.Navigate(Origin + "index.html");
+        AdjustMemory();
+    }
+
+    /// <summary>Refaz a interface depois de uma queda. A gravação não depende dela e continua.</summary>
+    private async void Recover(WebView2 web, CoreWebView2ProcessFailedKind kind)
+    {
+        var browser = kind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+        if (web != _web || _quitting || !(browser || kind == CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
+
+        _failures.Enqueue(DateTime.UtcNow);
+        while (DateTime.UtcNow - _failures.Peek() > TimeSpan.FromMinutes(1)) _failures.Dequeue();
+        if (_failures.Count > 3)
+        {
+            ShowProblem("A interface parou de funcionar várias vezes seguidas. Se houver uma gravação em andamento, ela continua.\n\nFeche esta janela para salvar e encerrar, depois abra o HWBench de novo.");
+            return;
+        }
+        if (!browser)
+        {
+            try { web.Reload(); return; }
+            catch (InvalidOperationException) { /* o navegador também caiu: refaz tudo */ }
+        }
+        Discard();
+        await OpenPage();
+    }
+
+    private void ShowProblem(string text)
+    {
+        Discard();
+        Problem.Text = text;
+        Problem.Visibility = Visibility.Visible;
+    }
+
+    private void Discard()
+    {
+        if (_web is not { } web) return;
+        _web = null;
+        Root.Children.Remove(web);
+        web.Dispose();
+    }
+
+    /// <summary>Com a janela escondida, o navegador devolve a memória que puder.</summary>
+    private void AdjustMemory()
+    {
+        try
+        {
+            if (_web?.CoreWebView2 is { } core)
+                core.MemoryUsageTargetLevel = IsVisible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low;
+        }
+        catch (InvalidOperationException) { /* o navegador caiu; Recover cuida disso */ }
     }
 
     private static void Serve(object? sender, CoreWebView2WebResourceRequestedEventArgs e)

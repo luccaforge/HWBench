@@ -131,4 +131,68 @@ public class RecordingTests
         engine.Dispose();
         Assert.False(Assert.Single(store.List(out _)).Partial);
     }
+
+    [Fact]
+    public void Conta_a_leitura_que_ja_faltava_no_inicio()
+    {
+        var r = new Recorder("x1", "n", "", null, DateTimeOffset.Now);
+        r.MarkGap(1);
+        r.Add(100, Make.Snap(1, (Temp, 50)));
+        var s = r.Build(101, false);
+        Assert.Equal((1, 100.0, 1), (s.Meta.Gaps, s.Meta.GapSeconds, s.Meta.SampleCount));
+        Assert.Equal([0, 100], s.Data.Times);
+        Assert.Equal([null, 50], s.Data.Series[0].Values);
+    }
+
+    [Fact]
+    public void Leituras_no_mesmo_segundo_contam_quando_os_valores_mudam()
+    {
+        using var dir = new TempFolder();
+        var source = new FakeSource { Next = new(SourceState.Connected, Make.Snap(1, (Temp, 50), (Power, null))) };
+        using var engine = new MonitorEngine(source, new SessionStore(dir.Path));
+        engine.Step(0);
+        engine.StartRecording(new("a", "", null, null), 0);
+        engine.Step(0.5);
+        source.Next = new(SourceState.Connected, Make.Snap(1, (Temp, 51), (Power, null)));
+        engine.Step(1);
+        engine.Step(1.5);
+        Assert.Equal(1, engine.Current.Recording!.Samples);
+    }
+
+    [Fact]
+    public void Avisa_quando_nao_consegue_salvar_ao_sair()
+    {
+        using var dir = new TempFolder();
+        var blocked = Path.Combine(dir.Path, "arquivo");
+        File.WriteAllText(blocked, ""); // um arquivo no lugar da pasta
+        var source = new FakeSource { Next = new(SourceState.Connected, Make.Snap(1, (Temp, 50))) };
+        var engine = new MonitorEngine(source, new SessionStore(blocked));
+        var failures = new List<string>();
+        engine.Failed += failures.Add;
+        engine.Step(0);
+        engine.StartRecording(new("a", "", null, null), 0);
+        source.Next = new(SourceState.Connected, Make.Snap(2, (Temp, 51)));
+        engine.Step(1);
+        engine.Dispose();
+        Assert.Contains("Não foi possível salvar a gravação ao sair", Assert.Single(failures));
+    }
+
+    [Fact]
+    public void Destaque_guarda_a_chave_e_registro_antigo_sem_ela_ainda_abre()
+    {
+        Assert.Equal(Temp.Key, Assert.Single(Make.Session(null, 1, (Temp, 50)).Meta.Highlights).Key);
+        var old = System.Text.Json.JsonSerializer.Deserialize<Highlight>("""{"slot":"gpuTemp","label":"GPU","unit":"°C","stats":{"min":1,"avg":2,"max":3,"count":4}}""", SessionStore.Json)!;
+        Assert.Null(old.Key);
+        Assert.Equal(2, old.Stats.Avg);
+    }
+
+    [Fact]
+    public void Arquivo_aberto_em_outro_programa_vira_mensagem_em_portugues()
+    {
+        using var dir = new TempFolder();
+        var path = Path.Combine(dir.Path, "a.csv");
+        using var excel = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
+        var error = Assert.ThrowsAny<IOException>(() => CsvExporter.Write(Make.Session(null, 4, (Temp, 70.5)), path));
+        Assert.Equal("O arquivo está aberto em outro programa. Feche-o e tente de novo.", ErrorText.Of(error));
+    }
 }

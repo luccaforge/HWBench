@@ -62,10 +62,10 @@ export function signed(info, v) {
   const s = num(v * scale, d);
   return (/[1-9]/.test(s) && v > 0 ? '+' : '') + s + (isFlag(info) ? '%' : '');
 }
-export function clock(s, forceHours = false) {
+export function clock(s) {
   s = Math.max(0, Math.floor(s + 1e-6));
   const p = n => String(n).padStart(2, '0'), hh = Math.floor(s / 3600);
-  return (hh || forceHours ? hh + ':' + p(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + p(s % 60);
+  return (hh ? hh + ':' + p(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + p(s % 60);
 }
 export function duration(s) {
   s = Math.round(s);

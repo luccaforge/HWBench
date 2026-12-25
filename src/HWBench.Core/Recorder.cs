@@ -32,6 +32,13 @@ public sealed class Recorder(string id, string name, string note, double? ambien
             if (!_inGap && t - last > GapThresholdSeconds) MarkGap(last + 0.001);
             if (_inGap) _gapSeconds += t - last;
         }
+        else if (t > GapThresholdSeconds)
+        {
+            // A leitura já estava fora do ar quando a gravação começou.
+            _gaps++;
+            _gapSeconds += t;
+            _times.Add(0);
+        }
         _inGap = false;
         _lastSample = t;
 
@@ -96,7 +103,7 @@ public sealed class Recorder(string id, string name, string note, double? ambien
         var result = new List<Highlight>();
         foreach (var (slot, index) in found)
             if (series[index].Stats is { } stats)
-                result.Add(new Highlight(slot, series[index].Info.Label, series[index].Info.Unit, stats));
+                result.Add(new Highlight(slot, series[index].Info.Label, series[index].Info.Unit, stats, series[index].Info.Key));
         return result;
     }
 }

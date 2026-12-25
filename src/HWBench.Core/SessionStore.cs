@@ -39,11 +39,15 @@ public sealed partial class SessionStore(string folder)
             Directory.CreateDirectory(folder);
             var temp = path + ".tmp";
             using (var file = File.Create(temp))
-            using (var gzip = new GZipStream(file, CompressionLevel.Fastest))
             {
-                JsonSerializer.Serialize(gzip, session.Meta, Json);
-                gzip.WriteByte((byte)'\n');
-                JsonSerializer.Serialize(gzip, session.Data, Json);
+                using (var gzip = new GZipStream(file, CompressionLevel.Fastest, leaveOpen: true))
+                {
+                    JsonSerializer.Serialize(gzip, session.Meta, Json);
+                    gzip.WriteByte((byte)'\n');
+                    JsonSerializer.Serialize(gzip, session.Data, Json);
+                }
+                // Um PC em teste de estresse pode travar: os dados precisam estar no disco antes de trocar o arquivo.
+                file.Flush(flushToDisk: true);
             }
             File.Move(temp, path, overwrite: true);
         }

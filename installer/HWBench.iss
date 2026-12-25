@@ -51,6 +51,8 @@ Filename: "{app}\HWBench.exe"; Flags: nowait; Check: Reopen
 ; Só o cache da interface, as configurações e as atualizações baixadas. Os registros do usuário ficam.
 Type: files; Name: "{localappdata}\HWBench\config.json"
 Type: files; Name: "{localappdata}\HWBench\demo\config.json"
+Type: files; Name: "{localappdata}\HWBench\erros.log"
+Type: files; Name: "{localappdata}\HWBench\demo\erros.log"
 Type: filesandordirs; Name: "{localappdata}\HWBench\atualizacao"
 Type: filesandordirs; Name: "{localappdata}\HWBench\webview"
 Type: filesandordirs; Name: "{localappdata}\HWBench\demo\webview"

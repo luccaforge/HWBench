@@ -26,6 +26,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
 
     private SourceState? _state;
     private long? _lastPoll;
+    private IReadOnlyList<double?> _lastValues = [];
     private double _lastChange;
     private IReadOnlyList<SensorInfo> _sensors = [];
     private StatsAccumulator[] _stats = [];
@@ -42,6 +43,8 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
     /// <summary>Gravação encerrada pelo tempo escolhido.</summary>
     public event Action<SessionMeta>? AutoStopped;
     public event Action<string>? Failed;
+    /// <summary>Fim de cada ciclo, sempre na mesma thread, dizendo se há gravação em andamento.</summary>
+    public event Action<bool>? Cycled;
 
     /// <summary>Inicia a leitura em segundo plano. Chamadas repetidas não têm efeito.</summary>
     public void Start()
@@ -62,8 +65,12 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
     {
         while (!_stop.IsCancellationRequested)
         {
-            try { Step(Now); }
-            catch (Exception e) { Failed?.Invoke("Falha ao ler os sensores: " + e.Message); }
+            try
+            {
+                Step(Now);
+                Cycled?.Invoke(Current.Recording is not null);
+            }
+            catch (Exception e) { Failed?.Invoke("Falha ao ler os sensores: " + ErrorText.Of(e)); }
             _stop.Token.WaitHandle.WaitOne(Interval);
         }
     }
@@ -118,10 +125,12 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
             Snapshot? fresh = null;
             if (state == SourceState.Connected && read.Snapshot is { } snap)
             {
-                if (snap.PollTime != _lastPoll)
+                // O horário do HWiNFO só tem segundos: em leituras mais rápidas, só os valores mudam.
+                if (snap.PollTime != _lastPoll || !snap.Values.SequenceEqual(_lastValues))
                 {
                     // A primeira leitura depois de abrir ou reconectar pode ser antiga, mas a próxima já a corrige.
                     _lastPoll = snap.PollTime;
+                    _lastValues = snap.Values;
                     _lastChange = now;
                     fresh = snap;
                 }
@@ -181,7 +190,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
         {
             // Sem o limite, a gravação segue e o botão Parar permite tentar salvar de novo.
             _request = _request! with { LimitSeconds = null };
-            events.Add(() => Failed?.Invoke("O tempo terminou, mas não foi possível salvar: " + e.Message));
+            events.Add(() => Failed?.Invoke("O tempo terminou, mas não foi possível salvar: " + ErrorText.Of(e)));
         }
         events.Add(() => RecordingChanged?.Invoke(Current.Recording));
     }
@@ -195,7 +204,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            events.Add(() => Failed?.Invoke("Não foi possível salvar a cópia de segurança da gravação: " + e.Message));
+            events.Add(() => Failed?.Invoke("Não foi possível salvar a cópia de segurança da gravação: " + ErrorText.Of(e)));
         }
         // Gravações de muitas horas demoram mais para salvar; o intervalo cresce junto.
         _nextPartialSave = now + Math.Max(60, watch.Elapsed.TotalSeconds * 50);
@@ -224,7 +233,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
             if (_recorder is not null)
             {
                 try { StopRecording(); }
-                catch (Exception e) { Debug.WriteLine(e); }
+                catch (Exception e) { Failed?.Invoke("Não foi possível salvar a gravação ao sair: " + ErrorText.Of(e)); }
             }
         }
     }

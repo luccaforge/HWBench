@@ -24,13 +24,16 @@ public static class KeyMetrics
     public static IReadOnlyDictionary<string, int> Find(IReadOnlyList<SensorInfo> sensors)
     {
         var result = new Dictionary<string, int>();
+        var gpu = MainGpu(sensors);
+        bool Fits(Rule rule, SensorInfo s) => s.Hardware == rule.Hardware && s.Type == rule.Type
+            && (rule.Hardware != HardwareKind.Gpu || GpuOf(s) == gpu);
+
         foreach (var rule in Rules)
         {
             var best = -1;
             foreach (var name in rule.Names)
             {
-                best = IndexOf(sensors, s => s.Hardware == rule.Hardware && s.Type == rule.Type
-                    && s.LabelOrig.Equals(name, StringComparison.OrdinalIgnoreCase));
+                best = IndexOf(sensors, s => Fits(rule, s) && s.LabelOrig.Equals(name, StringComparison.OrdinalIgnoreCase));
                 if (best >= 0) break;
             }
             if (best >= 0) result[rule.Slot] = best;
@@ -41,7 +44,7 @@ public static class KeyMetrics
         {
             var used = result.Values.ToHashSet();
             var index = Enumerable.Range(0, sensors.Count).FirstOrDefault(i => !used.Contains(i)
-                && sensors[i].Hardware == rule.Hardware && sensors[i].Type == rule.Type
+                && Fits(rule, sensors[i])
                 && TempRoles.Of(sensors[i]) is (TempRole.None or TempRole.Normal), -1);
             if (index >= 0) result[rule.Slot] = index;
         }
@@ -51,6 +54,26 @@ public static class KeyMetrics
             && s.LabelOrig.StartsWith("CPU", StringComparison.OrdinalIgnoreCase));
         if (cpuFan >= 0) result["cpuFan"] = cpuFan;
         return result;
+    }
+
+    /// <summary>
+    /// Com mais de uma GPU, todas as medidas precisam vir da mesma. Vale a dedicada; se o HWiNFO não disser qual é,
+    /// a que tem mais medidas conhecidas, porque o vídeo integrado costuma informar bem menos.
+    /// </summary>
+    private static string? MainGpu(IReadOnlyList<SensorInfo> sensors)
+    {
+        var rules = Rules.Where(r => r.Hardware == HardwareKind.Gpu).ToList();
+        return sensors.Where(s => s.Hardware == HardwareKind.Gpu).GroupBy(GpuOf)
+            .OrderByDescending(g => g.Key.StartsWith("dGPU", StringComparison.OrdinalIgnoreCase) ? 1 : g.Key.StartsWith("iGPU", StringComparison.OrdinalIgnoreCase) ? -1 : 0)
+            .ThenByDescending(g => rules.Count(r => g.Any(s => s.Type == r.Type && r.Names.Contains(s.LabelOrig, StringComparer.OrdinalIgnoreCase))))
+            .FirstOrDefault()?.Key;
+    }
+
+    /// <summary>"dGPU [#0]: AMD Radeon..." vira "dGPU [#0]": uma placa pode aparecer como vários dispositivos.</summary>
+    private static string GpuOf(SensorInfo s)
+    {
+        var end = s.DeviceOrig.IndexOf(']');
+        return end < 0 ? s.DeviceOrig : s.DeviceOrig[..(end + 1)];
     }
 
     private static int IndexOf(IReadOnlyList<SensorInfo> sensors, Func<SensorInfo, bool> match)

@@ -106,4 +106,31 @@ public class ReaderTests
         Assert.Equal(6, m["gpuFan"]);
         Assert.False(m.ContainsKey("gpuPower"));
     }
+
+    [Theory]
+    [InlineData("GPU [#0]: Intel UHD Graphics 770", "GPU [#1]: NVIDIA GeForce RTX 4060")] // sem rótulo, vale a mais completa
+    [InlineData("iGPU [#0]: AMD Radeon Graphics", "dGPU [#1]: AMD Radeon RX 7600")]
+    public void Com_duas_gpus_tira_todas_as_medidas_da_dedicada(string integrated, string dedicated)
+    {
+        SensorInfo Of(string device, string label, ReadingType type = ReadingType.Temp) => Make.Sensor(label, type, key: device + label, device: device);
+        SensorInfo[] sensors =
+        [
+            Of(integrated, "GPU Temperature"), Of(integrated, "GPU Clock", ReadingType.Clock), Of(integrated, "GPU D3D Usage", ReadingType.Usage),
+            Of(dedicated, "GPU Temperature"), Of(dedicated, "GPU Hot Spot Temperature"), Of(dedicated, "GPU Power", ReadingType.Power),
+            Of(dedicated + ": extra", "GPU Clock", ReadingType.Clock),
+        ];
+        var m = KeyMetrics.Find(sensors);
+        Assert.Equal((3, 4, 5, 6), (m["gpuTemp"], m["gpuHotspot"], m["gpuPower"], m["gpuClock"]));
+        Assert.False(m.ContainsKey("gpuUsage")); // melhor faltar do que mostrar a da outra GPU
+    }
+
+    [Fact]
+    public void Dedicada_vale_mesmo_informando_menos()
+    {
+        var m = KeyMetrics.Find([
+            Make.Sensor("GPU Temperature", device: "iGPU [#0]: A"), Make.Sensor("GPU Hot Spot Temperature", device: "iGPU [#0]: A"),
+            Make.Sensor("GPU Temperature", device: "dGPU [#1]: B")]);
+        Assert.Equal(2, m["gpuTemp"]);
+        Assert.False(m.ContainsKey("gpuHotspot"));
+    }
 }

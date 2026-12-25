@@ -69,4 +69,13 @@ public class ComparerTests
         Assert.Equal([Power], c.OnlyBefore);
         Assert.Equal([Distance], c.OnlyAfter);
     }
+
+    [Fact]
+    public void Sensores_em_fahrenheit_convertem_o_ambiente_e_o_limite()
+    {
+        var f = Make.Sensor("GPU Temperature", unit: "°F");
+        var c = Comparer.Compare(Make.Session(30, 600, (f, 176)), Make.Session(25, 600, (f, 167))); // caiu 5 °C, igual ao ambiente
+        Assert.Equal(0, Row(c, f).Adjusted!.Avg, 6);
+        Assert.Equal(Verdict.Same, Row(Comparer.Compare(Make.Session(null, 600, (f, 176)), Make.Session(null, 600, (f, 175.2))), f).Verdict);
+    }
 }

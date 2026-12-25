@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\HWBench.Core\HWBench.Core.csproj" />
+    <!-- Só para compilar junto: os testes da interface abrem o executável. -->
+    <ProjectReference Include="..\..\src\HWBench.App\HWBench.App.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

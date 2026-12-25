@@ -1,0 +1,28 @@
+name: Testes
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # O programa instalado só encontra a atualização se a tag for "v" mais a versão do projeto.
+      - name: Confere a tag com a versão
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = "$(dotnet msbuild src/HWBench.App/HWBench.App.csproj -getProperty:Version)".Trim()
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "A tag é $env:GITHUB_REF_NAME, mas o projeto está na versão $version." }
+      - run: dotnet test

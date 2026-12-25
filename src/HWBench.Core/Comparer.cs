@@ -57,7 +57,7 @@ public static class Comparer
             if (ambientShift is { } shift && role is (TempRole.Normal or TempRole.Distance))
             {
                 // Quarto mais quente sobe a temperatura e reduz a distância até o limite.
-                var s = role == TempRole.Normal ? -shift : shift;
+                var s = (role == TempRole.Normal ? -shift : shift) * DegreeSize(now.Info);
                 adjusted = new Delta(delta.Min + s, delta.Avg + s, delta.Max + s);
             }
             rows.Add(new ComparisonRow
@@ -69,7 +69,7 @@ public static class Comparer
                 After = y,
                 Delta = delta,
                 Adjusted = adjusted,
-                Verdict = Judge(role, (adjusted ?? delta).Avg),
+                Verdict = Judge(role, (adjusted ?? delta).Avg / DegreeSize(now.Info)),
                 Slot = slots.GetValueOrDefault(now.Info.Key),
             });
         }
@@ -86,6 +86,9 @@ public static class Comparer
             Notices = BuildNotices(before.Meta, after.Meta, rows),
         };
     }
+
+    /// <summary>O ambiente e o limite estão em °C, mas o HWiNFO pode mostrar os sensores em °F.</summary>
+    private static double DegreeSize(SensorInfo s) => s.Unit.Contains('F') ? 1.8 : 1;
 
     private static Verdict Judge(TempRole role, double delta)
     {

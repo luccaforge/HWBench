@@ -14,6 +14,7 @@ O HWBench é um programa gratuito para Windows que grava os sensores lidos pelo 
 - **Compara dois registros** lado a lado e diz se cada temperatura melhorou, piorou ou não teve mudança relevante.
 - **Exporta para CSV**, para abrir no Excel ou em outra planilha.
 - **Continua em segundo plano**: ao fechar a janela, ele fica ao lado do relógio sem interromper a gravação.
+- **Protege a gravação**: não deixa o PC dormir enquanto grava, salva uma cópia a cada minuto e refaz a janela sozinho se ela travar.
 - **Atualiza sozinho** pelas releases deste repositório.
 
 Os registros ficam só no seu PC. O programa usa a internet apenas para procurar e baixar atualizações no GitHub, e isso pode ser desligado.
@@ -36,19 +37,22 @@ A partir da versão 1.1.0 ele se atualiza sozinho. Quem tem a 1.0.0 precisa baix
 
 Para uma comparação justa, deixe a peça esquentar alguns minutos antes de gravar e mantenha a mesma curva de ventoinha.
 
-Os registros ficam em `%LOCALAPPDATA%\HWBench\registros`.
+Os registros ficam em `%LOCALAPPDATA%\HWBench\registros`. Se algo der errado, os detalhes ficam em `%LOCALAPPDATA%\HWBench\erros.log`.
+
+Com mais de uma GPU, os destaques e a comparação usam a dedicada. Os sensores das outras continuam na lista.
 
 `HWBench.exe --demo` abre com sensores simulados. `--demo-depois` simula o PC mais frio. Os registros da demonstração ficam separados dos seus.
 
 ## Configurações
 
 - **Continuar em segundo plano ao fechar** (ligada): o X só esconde a janela. Clique no ícone ao lado do relógio para voltar. Para encerrar, clique nele com o botão direito e escolha **Sair**. Desligada, o X encerra o programa e salva a gravação em andamento.
-- **Atualizar automaticamente** (ligada): procura uma versão nova ao abrir e a cada 6 horas, baixa o instalador e confere o SHA-256 informado pelo GitHub. A instalação acontece quando você sai do programa ou clica em **Reiniciar e atualizar**, nunca durante uma gravação.
+- **Atualizar automaticamente** (ligada): procura uma versão nova ao abrir e a cada 6 horas, baixa o instalador e confere o SHA-256 informado pelo GitHub, ao baixar e de novo antes de instalar. A instalação acontece quando você sai do programa ou clica em **Reiniciar e atualizar**, nunca durante uma gravação.
 
 ## Como a comparação é feita
 
 - Diferença = agora − antes, para mínimo, média e máximo.
 - Com o ambiente preenchido nos dois registros, a mudança do ambiente é descontada das temperaturas: `(agora − ambiente agora) − (antes − ambiente antes)`.
+- Sensores em °F também funcionam; a temperatura do ambiente é sempre digitada em °C.
 - Diferenças menores que 0,5 °C na média aparecem como "sem mudança relevante".
 
 ## Desenvolver
@@ -62,9 +66,10 @@ powershell -ExecutionPolicy Bypass -File tools/build-installer.ps1   # testes + 
 
 - `src/HWBench.Core`: leitura da memória compartilhada, gravação, armazenamento e comparação.
 - `src/HWBench.App`: janela WPF e interface em `wwwroot` (HTML, CSS e JavaScript em um WebView2). Os gráficos usam [uPlot](https://github.com/leeoniya/uPlot) (MIT).
+- `tests`: testes do núcleo e da interface. Os da interface abrem o programa em modo de demonstração por alguns segundos, em uma pasta temporária.
 - `installer`: script do Inno Setup. A versão vem de `HWBench.App.csproj`.
 
-Para lançar uma versão, aumente `Version` em `HWBench.App.csproj`, gere o instalador e publique a release. A tag precisa ser `v` mais a mesma versão, e o arquivo precisa se chamar `HWBench-Setup.exe`: é assim que o programa instalado encontra a atualização.
+Para lançar uma versão, aumente `Version` em `HWBench.App.csproj`, gere o instalador e publique a release. Os testes também rodam no GitHub a cada envio. A tag precisa ser `v` mais a mesma versão, e o arquivo precisa se chamar `HWBench-Setup.exe`: é assim que o programa instalado encontra a atualização.
 
 ```powershell
 gh release create v1.2.0 dist/HWBench-Setup.exe --title "HWBench 1.2.0" --notes "O que mudou"

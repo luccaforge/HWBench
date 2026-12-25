@@ -108,4 +108,39 @@ public class UpdaterTests
         File.WriteAllText(path, "{estragado");
         Assert.Equal(new AppSettings(), new SettingsStore(path).Current);
     }
+
+    [Fact]
+    public async Task Sobra_em_uso_nao_vira_falha()
+    {
+        using var dir = new TempFolder();
+        var folder = Directory.CreateDirectory(Path.Combine(dir.Path, "atualizacao")).FullName;
+        using var running = new FileStream(Path.Combine(folder, "HWBench-Setup-1.2.0.exe"), FileMode.Create, FileAccess.Write, FileShare.Read);
+        var updater = Create(new FakeGitHub(Json()), dir, "1.2.0");
+        await updater.CheckAsync();
+        Assert.Equal(UpdatePhase.UpToDate, updater.Status.Phase);
+    }
+
+    [Fact]
+    public async Task Confere_o_instalador_de_novo_antes_de_executar()
+    {
+        using var dir = new TempFolder();
+        var github = new FakeGitHub(Json());
+        var updater = Create(github, dir);
+        Assert.Null(updater.OpenVerifiedInstaller());
+        await updater.CheckAsync();
+        var path = updater.InstallerPath!;
+        using (var open = updater.OpenVerifiedInstaller())
+        {
+            Assert.NotNull(open);
+            Assert.ThrowsAny<IOException>(() => File.WriteAllText(path, "trocado")); // travado enquanto está aberto
+        }
+        File.WriteAllText(path, "trocado");
+        Assert.Null(updater.OpenVerifiedInstaller());
+        Assert.Equal(UpdatePhase.Failed, updater.Status.Phase);
+
+        await updater.CheckAsync(); // baixa outra vez no lugar do arquivo trocado
+        Assert.Equal(2, github.Downloads);
+        using var again = updater.OpenVerifiedInstaller();
+        Assert.NotNull(again);
+    }
 }

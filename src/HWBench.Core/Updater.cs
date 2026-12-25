@@ -22,6 +22,7 @@ public sealed class Updater(HttpClient http, Version current, string folder)
     private const string ApiUrl = $"https://api.github.com/repos/{Repo}/releases/latest";
 
     private int _busy;
+    private Release? _ready;
 
     public event Action<UpdateStatus>? Changed;
     public UpdateStatus Status { get; private set; } = new(UpdatePhase.Idle);
@@ -40,11 +41,12 @@ public sealed class Updater(HttpClient http, Version current, string folder)
             var release = await Latest(limit.Token);
             if (release is null || release.Version <= current)
             {
-                if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); // sobra da atualização anterior
+                CleanUp();
                 Set(new(UpdatePhase.UpToDate));
                 return;
             }
-            InstallerPath = await Download(release, limit.Token);
+            var path = await Download(release, limit.Token);
+            (_ready, InstallerPath) = (release, path);
             Set(new(UpdatePhase.Ready, release.Version.ToString(3), 100));
         }
         catch (Exception e)
@@ -52,13 +54,40 @@ public sealed class Updater(HttpClient http, Version current, string folder)
             Set(new(UpdatePhase.Failed, Error: e switch
             {
                 HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests } => "O GitHub limitou as consultas por enquanto. Tente mais tarde.",
-                HttpRequestException or OperationCanceledException => "Não foi possível falar com o GitHub. Confira a internet e tente de novo.",
+                HttpRequestException or HttpIOException or OperationCanceledException => "Não foi possível falar com o GitHub. Confira a internet e tente de novo.",
                 InvalidDataException => e.Message,
                 JsonException => "A resposta do GitHub não pôde ser lida.",
-                _ => "Não foi possível baixar a atualização: " + e.Message,
+                _ => "Não foi possível baixar a atualização: " + ErrorText.Of(e),
             }));
         }
         finally { Volatile.Write(ref _busy, 0); }
+    }
+
+    /// <summary>
+    /// Confere de novo o instalador e o devolve aberto: até ser fechado, ninguém consegue trocar o arquivo.
+    /// Nulo se ele sumiu ou mudou desde o download.
+    /// </summary>
+    public FileStream? OpenVerifiedInstaller()
+    {
+        if (_ready is null || InstallerPath is null) return null;
+        FileStream? file = null;
+        try
+        {
+            file = new FileStream(InstallerPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (Matches(SHA256.HashData(file), _ready)) return file;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        file?.Dispose();
+        (_ready, InstallerPath) = (null, null); // libera uma nova busca
+        Set(new(UpdatePhase.Failed, Error: "O instalador baixado sumiu ou mudou. Procure a atualização de novo."));
+        return null;
+    }
+
+    /// <summary>Apaga a sobra da atualização anterior. Se o instalador ainda estiver fechando, fica para a próxima busca.</summary>
+    private void CleanUp()
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private async Task<Release?> Latest(CancellationToken ct)

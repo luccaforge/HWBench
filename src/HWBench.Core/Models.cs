@@ -42,7 +42,8 @@ public interface ISensorSource
 public sealed record SensorStats(double Min, double Avg, double Max, int Count);
 
 /// <summary>Valor resumido de um sensor principal (temperatura da GPU etc.), usado na lista de registros.</summary>
-public sealed record Highlight(string Slot, string Label, string Unit, SensorStats Stats);
+/// <param name="Key">Chave do sensor; nula em registros feitos antes da versão 1.2.0.</param>
+public sealed record Highlight(string Slot, string Label, string Unit, SensorStats Stats, string? Key = null);
 
 public sealed record SessionMeta
 {

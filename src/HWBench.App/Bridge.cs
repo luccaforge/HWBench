@@ -78,10 +78,10 @@ public sealed class Bridge
             var text = e switch
             {
                 FileNotFoundException => "Este registro não existe mais na pasta.",
-                UnauthorizedAccessException => "O Windows não permitiu acessar o arquivo.",
                 InvalidDataException or JsonException => "O arquivo deste registro está danificado.",
-                _ => e.Message,
+                _ => ErrorText.Of(e),
             };
+            if (e is not InvalidOperationException) Log.Write(e.ToString());
             json = JsonSerializer.Serialize(new { type = "reply", id, ok = false, error = text }, SessionStore.Json);
         }
         Post(json);
@@ -139,6 +139,8 @@ public sealed class Bridge
             case "applyUpdate":
                 if (_engine.Current.Recording is not null) throw new InvalidOperationException("Pare a gravação antes de atualizar.");
                 if (_updater?.InstallerPath is null) throw new InvalidOperationException("Nenhuma atualização foi baixada ainda.");
+                using (var verified = await Task.Run(_updater.OpenVerifiedInstaller))
+                    if (verified is null) throw new InvalidOperationException("O instalador baixado sumiu ou mudou. Procure a atualização de novo.");
                 RestartRequested?.Invoke();
                 return null;
             case "openReleases":

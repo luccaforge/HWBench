@@ -16,11 +16,4 @@ public sealed class StatsAccumulator
     }
 
     public SensorStats? Result => _count == 0 ? null : new SensorStats(_min, _sum / _count, _max, _count);
-
-    public static SensorStats? Of(IEnumerable<double?> values)
-    {
-        var acc = new StatsAccumulator();
-        foreach (var v in values) acc.Add(v);
-        return acc.Result;
-    }
 }

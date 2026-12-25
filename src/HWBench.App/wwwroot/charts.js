@@ -1,4 +1,4 @@
-import { h, $, num, val, full, clock, digits, shortDevice, unitOf } from './util.js';
+import { h, $, num, val, full, clock, shortDevice, unitOf } from './util.js';
 
 // Paleta categórica para fundo escuro, em ordem fixa. A cor acompanha o sensor, não a posição.
 export const COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
@@ -11,8 +11,8 @@ export const chartGroup = info => info.type + '|' + info.unit;
 
 /** Conjunto de gráficos: um painel por unidade, para nunca misturar escalas no mesmo eixo. */
 export class Board {
-  constructor(root, { onRemove, emptyText, zoom = true } = {}) {
-    Object.assign(this, { root, onRemove, emptyText, zoom, panels: [], signature: null });
+  constructor(root, { onRemove, zoom = true } = {}) {
+    Object.assign(this, { root, onRemove, zoom, panels: [], signature: null });
     this.sync = uPlot.sync('b' + Math.random());
   }
 
@@ -27,7 +27,7 @@ export class Board {
     this.destroy();
     this.signature = signature;
     this.root.classList.toggle('empty', !series.length);
-    if (!series.length) { this.root.replaceChildren(this.emptyText ?? 'Escolha um sensor na lista para ver o gráfico.'); return; }
+    if (!series.length) { this.root.replaceChildren('Escolha um sensor na lista para ver o gráfico.'); return; }
     const groups = Map.groupBy(series, s => chartGroup(s.info));
     this.root.replaceChildren();
     for (const list of groups.values()) this.panels.push(new Panel(this, x, list));
