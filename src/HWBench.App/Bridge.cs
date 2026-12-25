@@ -20,7 +20,10 @@ public sealed class Bridge
     private readonly bool _demo;
     private readonly SettingsStore _settings;
     private readonly Updater? _updater;
-    private CoreWebView2? _web;
+    private volatile CoreWebView2? _web;
+    private volatile bool _pageReady;
+    private string? _pageState;
+    private SessionMeta? _finishedAway;
 
     public event Action<AppSettings>? SettingsChanged;
     public event Action? RestartRequested;
@@ -37,19 +40,24 @@ public sealed class Bridge
         engine.AutoStopped += m =>
         {
             System.Media.SystemSounds.Asterisk.Play();
-            Push("autoStopped", m);
+            if (_pageReady) Push("autoStopped", m);
+            else _finishedAway = m; // a interface está fechada; ela recebe o aviso quando voltar
         };
         engine.Failed += m => Push("error", m);
     }
 
     public void Attach(Window window, CoreWebView2 web)
     {
-        (_window, _web) = (window, web);
+        (_window, _web, _pageReady) = (window, web, false);
         web.WebMessageReceived += async (_, e) => await Handle(e.WebMessageAsJson);
     }
 
+    /// <summary>A interface foi fechada. <paramref name="pageState"/> é o que ela pediu para receber de volta.</summary>
+    public void Detach(string? pageState) => (_web, _pageReady, _pageState) = (null, false, pageState);
+
     private void Push(string type, object? data)
     {
+        if (_web is null) return;
         var json = JsonSerializer.Serialize(new { type, data }, SessionStore.Json);
         _window?.Dispatcher.BeginInvoke(() => Post(json));
     }
@@ -93,8 +101,17 @@ public sealed class Bridge
         {
             case "init":
                 _engine.Start(); // Só agora, para o gráfico e as estatísticas começarem juntos.
-                var (state, catalog, recording) = _engine.Current;
-                return new { demo = _demo, state, catalog, recording };
+                if (!Flag(a, "full", false))
+                {
+                    var (state, catalog, recording) = _engine.Current;
+                    return new { demo = _demo, state, catalog, recording };
+                }
+                _pageReady = true;
+                var view = _engine.View;
+                var page = _pageState is null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(_pageState);
+                var finished = Interlocked.Exchange(ref _finishedAway, null);
+                _pageState = null;
+                return new { demo = _demo, view.State, view.Catalog, view.Recording, view.History, view.Last, page, finished };
             case "start":
                 return _engine.StartRecording(new RecordingRequest(Name(a), Text(a, "note", 2000), Ambient(a), Limit(a)));
             case "stop":

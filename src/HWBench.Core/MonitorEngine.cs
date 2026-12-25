@@ -8,6 +8,9 @@ public sealed record RecordingState(string Id, string Name, double Elapsed, doub
 
 public sealed record LiveTick(long Time, IReadOnlyList<double?> Values, IReadOnlyList<SensorStats?> Stats, RecordingState? Recording);
 
+/// <summary>Tudo de que a interface precisa para continuar de onde parou.</summary>
+public sealed record LiveView(SourceState? State, LiveCatalog? Catalog, RecordingState? Recording, HistoryData History, LiveTick? Last);
+
 public sealed record RecordingRequest(string Name, string Note, double? Ambient, double? LimitSeconds);
 
 /// <summary>
@@ -31,6 +34,8 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
     private IReadOnlyList<SensorInfo> _sensors = [];
     private StatsAccumulator[] _stats = [];
     private LiveCatalog? _catalog;
+    private readonly LiveHistory _history = new();
+    private LiveTick? _lastTick;
 
     private Recorder? _recorder;
     private RecordingRequest? _request;
@@ -57,6 +62,11 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
     public (SourceState? State, LiveCatalog? Catalog, RecordingState? Recording) Current
     {
         get { lock (_gate) return (_state, _catalog, Describe(Now)); }
+    }
+
+    public LiveView View
+    {
+        get { lock (_gate) return new LiveView(_state, _catalog, Describe(Now), _history.Copy(), _lastTick); }
     }
 
     private double Now => _clock.Elapsed.TotalSeconds;
@@ -139,6 +149,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
 
             if (state != _state)
             {
+                if (_state == SourceState.Connected) _history.MarkGap(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 _state = state;
                 events.Add(() => StateChanged?.Invoke(state));
             }
@@ -168,6 +179,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
             for (var i = 0; i < _sensors.Count; i++) old[_sensors[i].Key] = _stats[i];
             _sensors = snap.Sensors;
             _stats = _sensors.Select(s => old.GetValueOrDefault(s.Key) ?? new StatsAccumulator()).ToArray();
+            _history.SetSensors(_sensors);
             var catalog = _catalog = new LiveCatalog(_sensors, KeyMetrics.Find(_sensors));
             events.Add(() => CatalogChanged?.Invoke(catalog));
         }
@@ -176,6 +188,8 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
         _recorder?.Add(now - _recordStart, snap);
         var tick = new LiveTick(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), snap.Values,
             _stats.Select(s => s.Result).ToArray(), Describe(now));
+        _lastTick = tick;
+        _history.Add(tick.Time, tick.Values);
         events.Add(() => Ticked?.Invoke(tick));
     }
 

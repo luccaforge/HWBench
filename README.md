@@ -13,7 +13,7 @@ O HWBench é um programa gratuito para Windows que grava os sensores lidos pelo 
 - **Mostra gráficos** com mínimo, média e máximo dos sensores que você escolher.
 - **Compara dois registros** lado a lado e diz se cada temperatura melhorou, piorou ou não teve mudança relevante.
 - **Exporta para CSV**, para abrir no Excel ou em outra planilha.
-- **Continua em segundo plano**: ao fechar a janela, ele fica ao lado do relógio sem interromper a gravação.
+- **Continua em segundo plano**: ao fechar a janela, ele fica ao lado do relógio sem interromper a gravação e usando bem menos memória.
 - **Protege a gravação**: não deixa o PC dormir enquanto grava, salva uma cópia a cada minuto e refaz a janela sozinho se ela travar.
 - **Atualiza sozinho** pelas releases deste repositório.
 
@@ -72,5 +72,5 @@ powershell -ExecutionPolicy Bypass -File tools/build-installer.ps1   # testes + 
 Para lançar uma versão, aumente `Version` em `HWBench.App.csproj`, gere o instalador e publique a release. Os testes também rodam no GitHub a cada envio. A tag precisa ser `v` mais a mesma versão, e o arquivo precisa se chamar `HWBench-Setup.exe`: é assim que o programa instalado encontra a atualização.
 
 ```powershell
-gh release create v1.2.0 dist/HWBench-Setup.exe --title "HWBench 1.2.0" --notes "O que mudou"
+gh release create v1.3.0 dist/HWBench-Setup.exe --title "HWBench 1.3.0" --notes "O que mudou"
 ```

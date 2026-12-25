@@ -64,6 +64,7 @@ public partial class App : Application
         {
             // Como administrador, o WebView2 ignora a variável de ambiente dele, então a porta passa por aqui.
             DebugPort = testFolder is not null && int.TryParse(Environment.GetEnvironmentVariable("HWBENCH_PORTA"), out var port) ? port : null,
+            SleepAfter = testFolder is not null && int.TryParse(Environment.GetEnvironmentVariable("HWBENCH_DESCANSO"), out var rest) ? TimeSpan.FromSeconds(rest) : TimeSpan.FromMinutes(1),
         };
         MainWindow = window;
         _tray = new TrayIcon(window.Title, window.Reveal, window.Quit) { Visible = _settings.Current.KeepInBackground };

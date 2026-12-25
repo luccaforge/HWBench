@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -16,8 +17,9 @@ public partial class MainWindow : Window
     private readonly Bridge _bridge;
     private readonly string _browserData;
     private readonly Queue<DateTime> _failures = new();
+    private readonly DispatcherTimer _sleepTimer = new();
     private WebView2? _web;
-    private bool _quitting;
+    private bool _quitting, _asleep;
 
     /// <summary>Diz se fechar a janela deve só escondê-la.</summary>
     public Func<bool> HideOnClose { get; set; } = () => false;
@@ -26,6 +28,8 @@ public partial class MainWindow : Window
     public event Action? Hidden;
     /// <summary>Porta por onde os testes controlam a interface. Nula no uso normal.</summary>
     public int? DebugPort { get; init; }
+    /// <summary>Tempo escondida até fechar o navegador. Quem reabre logo não espera.</summary>
+    public TimeSpan SleepAfter { get; init; } = TimeSpan.FromMinutes(1);
 
     public MainWindow(Bridge bridge, bool demo, string browserData)
     {
@@ -36,7 +40,40 @@ public partial class MainWindow : Window
         _browserData = browserData;
         _bridge = bridge;
         Loaded += async (_, _) => await OpenPage();
-        IsVisibleChanged += (_, _) => AdjustMemory();
+        IsVisibleChanged += async (_, _) => await VisibilityChanged();
+        _sleepTimer.Tick += async (_, _) => await Sleep();
+    }
+
+    private async Task VisibilityChanged()
+    {
+        _sleepTimer.Stop();
+        if (IsVisible && _asleep)
+        {
+            _asleep = false;
+            await OpenPage();
+            return;
+        }
+        AdjustMemory();
+        if (IsVisible || _quitting) return;
+        _sleepTimer.Interval = SleepAfter;
+        _sleepTimer.Start();
+    }
+
+    /// <summary>
+    /// Escondida, a interface só gasta memória: fecha o navegador e o refaz quando a janela voltar.
+    /// A leitura e a gravação não dependem dele. Se a página não puder ser refeita igual, tenta de novo depois.
+    /// </summary>
+    private async Task Sleep()
+    {
+        if (_web is not { CoreWebView2: { } core } web) return;
+        string state;
+        try { state = await core.ExecuteScriptAsync("window.pageState?.() ?? null"); }
+        catch (Exception e) when (e is InvalidOperationException or COMException) { return; } // caiu; Recover cuida disso
+        if (state == "null" || IsVisible || _quitting || web != _web) return;
+        _sleepTimer.Stop();
+        _asleep = true;
+        _bridge.Detach(state);
+        Discard();
     }
 
     /// <summary>Traz a janela de volta, esteja escondida, minimizada ou atrás de outra.</summary>

@@ -23,6 +23,17 @@ export class Board {
     else for (const p of this.panels) p.update(x, series.filter(s => p.ids.has(s.id)));
   }
 
+  /** Sensores destacados, um por painel no máximo. */
+  get focused() { return this.panels.map(p => p.focus).filter(Boolean); }
+  focus(ids) { for (const p of this.panels) for (const id of ids ?? []) if (p.ids.has(id) && p.focus !== id) p.toggleFocus(id); }
+  /** Verdadeiro se o usuário aproximou um trecho do gráfico. */
+  get zoomed() {
+    return this.zoom && this.panels.some(({ u }) => {
+      const x = u.data[0], { min, max } = u.scales.x;
+      return x.length > 1 && (Math.abs(min - x[0]) > 1e-6 || Math.abs(max - x.at(-1)) > 1e-6);
+    });
+  }
+
   build(x, series, signature) {
     this.destroy();
     this.signature = signature;

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -63,6 +64,103 @@ public class UiTests
         Assert.False(Assert.Single(new SessionStore(Path.Combine(app.Folder, "registros")).List(out _)).Partial);
     }
 
+    [Fact]
+    public async Task Volta_da_bandeja_com_a_tela_e_o_historico_iguais()
+    {
+        await using var app = await RunningApp.Open(sleepSeconds: 1);
+        await app.Eval("""
+            const type = (s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('input')); };
+            type('#recorder input', 'Meu rascunho'); type('#recorder .ambient input', '25,5'); type('#live-table input', 'core');
+            document.querySelector('#live-charts button.who').click();
+            """);
+        const string screen = "JSON.stringify([...document.querySelectorAll('#recorder input, #live-table input, #live-table select')].map(e => e.value))"
+            + " + [...document.querySelectorAll('#live-table tr.sensor:not([hidden]) .pick, #live-charts .who')].map(e => e.textContent + e.getAttribute('aria-pressed')).join()";
+        var before = await app.Eval(screen);
+        Assert.Contains("Meu rascunho", before);
+        Assert.Contains("true", before);
+
+        // Texto ainda não salvo ou diálogo aberto: o navegador precisa continuar.
+        await app.Eval("document.querySelector('#dialog').showModal()");
+        app.Process.CloseMainWindow();
+        await Task.Delay(3000);
+        await app.Eval("document.querySelector('#dialog').close()");
+
+        await app.UntilAsleep();
+        await Task.Delay(3000);
+        app.Reveal();
+        await app.Until("typeof pageState === 'function' && !!pageState()");
+        Assert.Equal(before, await app.Eval(screen));
+
+        await app.Eval("""
+            chrome.webview.addEventListener('message', e => { if (e.data.id === -1) window.answer = e.data.data.history.times; });
+            chrome.webview.postMessage({ id: -1, cmd: 'init', args: { full: true } });
+            """);
+        await app.Until("!!window.answer");
+        Assert.Equal("True", await app.Eval("answer.length > 6 && answer.every((t, i) => !i || t - answer[i - 1] < 2600)"));
+    }
+
+    [Fact]
+    public async Task Gravacao_que_termina_com_a_interface_fechada_aparece_na_volta()
+    {
+        await using var app = await RunningApp.Open(sleepSeconds: 1);
+        await app.Eval("chrome.webview.postMessage({ id: -1, cmd: 'start', args: { name: 'Na bandeja', limitSeconds: 8 } })");
+        await app.Until("!document.querySelector('#rec-badge').hidden");
+        app.Process.CloseMainWindow();
+        await app.UntilAsleep();
+        var store = new SessionStore(Path.Combine(app.Folder, "registros"));
+        for (var i = 0; i < 100 && store.List(out _).Count == 0; i++) await Task.Delay(200);
+        Assert.False(Assert.Single(store.List(out _)).Partial);
+
+        app.Reveal();
+        await app.Until("!document.querySelector('#record').hidden && !!document.querySelector('#record .panel')");
+        Assert.Equal("Registro salvo: Na bandeja", await app.Eval(Toasts));
+        Assert.Equal("True", await app.Eval("document.querySelector('#rec-badge').hidden"));
+
+        app.Process.CloseMainWindow();
+        await app.UntilAsleep();
+        app.Reveal();
+        await app.Until("!document.querySelector('#record').hidden && document.querySelector('#record input')?.value === 'Na bandeja'");
+    }
+
+    [Fact]
+    public async Task Registros_comparacao_e_configuracoes_voltam_iguais()
+    {
+        await using var app = await RunningApp.Open(sleepSeconds: 1);
+        var store = new SessionStore(Path.Combine(app.Folder, "registros"));
+        var temp = Make.Sensor("GPU Temperature");
+        var spot = Make.Sensor("GPU Hot Spot Temperature");
+        for (var i = 0; i < 3; i++) store.Save(Make.Session(25, 60, (temp, 70 - i), (spot, 80 - i)));
+
+        const string screen = "[...document.querySelectorAll('main > section:not([hidden])')].map(s => s.id + s.innerText"
+            + " + [...s.querySelectorAll('input, select')].map(e => e.type === 'checkbox' ? e.checked : e.value).join()"
+            + " + [...s.querySelectorAll('.pick')].map(e => e.getAttribute('aria-pressed')).join()).join()";
+        async Task ComesBack(string view)
+        {
+            Assert.StartsWith(view, await app.Eval(screen));
+            var before = await app.Eval(screen);
+            app.Process.CloseMainWindow();
+            await app.UntilAsleep();
+            app.Reveal();
+            await app.Until("typeof pageState === 'function' && !!pageState()");
+            Assert.Equal(before, await app.Eval(screen));
+            Assert.Equal("", await app.Eval(Toasts));
+        }
+
+        await app.Eval("document.querySelector('[data-view=records]').click()");
+        await app.Until("document.querySelectorAll('#records input').length === 3");
+        await app.Eval("[...document.querySelectorAll('#records input')].filter((_, i) => i !== 1).forEach(e => e.click())");
+        await ComesBack("records");
+
+        await app.Eval("document.querySelector('#records .btn.primary').click()");
+        await app.Until("document.querySelectorAll('#compare .pick').length === 2 && !!document.querySelector('#compare .panel')");
+        await app.Eval("document.querySelector('#compare .pick[aria-pressed=false]').click(); (e => { e.value = 'spot'; e.dispatchEvent(new Event('input')); })(document.querySelector('#compare input[type=search]'))");
+        await ComesBack("compare");
+
+        await app.Eval("document.querySelector('[data-view=settings]').click()");
+        await app.Until("!document.querySelector('#settings').hidden");
+        await ComesBack("settings");
+    }
+
     private sealed class RunningApp : IAsyncDisposable
     {
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
@@ -70,11 +168,12 @@ public class UiTests
         private readonly int _port = FreePort();
         private ClientWebSocket? _socket;
         private int _id;
+        private ProcessStartInfo _start = null!;
 
         public Process Process { get; private set; } = null!;
         public string Folder => _folder.Path;
 
-        public static async Task<RunningApp> Open(AppSettings? settings = null)
+        public static async Task<RunningApp> Open(AppSettings? settings = null, int sleepSeconds = 60)
         {
             var app = new RunningApp();
             if (settings is not null) new SettingsStore(Path.Combine(app.Folder, "config.json")).Update(_ => settings);
@@ -83,6 +182,8 @@ public class UiTests
             var info = new ProcessStartInfo(exe, "--demo") { UseShellExecute = false };
             info.Environment["HWBENCH_DADOS"] = app.Folder;
             info.Environment["HWBENCH_PORTA"] = app._port.ToString();
+            info.Environment["HWBENCH_DESCANSO"] = sleepSeconds.ToString();
+            app._start = info;
             app.Process = Process.Start(info)!;
             await app.Until("document.querySelector('#recorder .btn.primary')?.disabled === false");
             return app;
@@ -175,6 +276,26 @@ public class UiTests
             try { await Send(method, new { }); }
             catch (Exception e) when (e is WebSocketException or OperationCanceledException) { /* caiu, como esperado */ }
             Disconnect();
+        }
+
+        /// <summary>Abrir o programa de novo só traz a janela da cópia que já está aberta.</summary>
+        public void Reveal() => Process.Start(_start)!.Dispose();
+
+        /// <summary>Espera o navegador ser fechado com a janela escondida.</summary>
+        public async Task UntilAsleep()
+        {
+            Disconnect();
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().All(e => e.Port != _port))
+                {
+                    Assert.False(Process.HasExited);
+                    return;
+                }
+                await Task.Delay(200);
+            }
+            throw new TimeoutException("O navegador continuou aberto.\n" + Describe());
         }
 
         private void Disconnect()

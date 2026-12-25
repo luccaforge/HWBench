@@ -17,6 +17,7 @@ export const $ = s => document.querySelector(s);
 // ---------- Ponte com o C# ----------
 const pending = new Map(), listeners = new Map();
 let nextId = 1;
+export const busy = () => pending.size > 0;
 export const on = (type, fn) => listeners.set(type, fn);
 export function call(cmd, args = {}) {
   return new Promise((resolve, reject) => {

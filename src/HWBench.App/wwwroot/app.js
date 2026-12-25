@@ -1,4 +1,4 @@
-import { h, $, on, call, num, val, full, signed, clock, duration, when, deviceName, unitOf, parseAmbient, ambientText, toast, guard, confirmDialog } from './util.js';
+import { h, $, on, call, busy, num, val, full, signed, clock, duration, when, deviceName, unitOf, parseAmbient, ambientText, toast, guard, confirmDialog } from './util.js';
 import { Board, chartGroup, COLORS, BEFORE, AFTER } from './charts.js';
 import { SensorTable } from './table.js';
 
@@ -155,7 +155,9 @@ function setCatalog(catalog) {
   renderConnection();
 }
 
+let early = []; // leituras que chegam antes de o histórico ser devolvido
 function onTick(t) {
+  if (early) { early.push(t); return; }
   if (!live.catalog || t.values.length !== live.catalog.sensors.length) return;
   live.last = t;
   live.times.push(t.time / 1000);
@@ -349,7 +351,7 @@ async function remove(meta) {
 
 // ----- Um registro -----
 const recordSelection = new Selection('grafico-registro');
-let recordBoard = null;
+let recordBoard = null, recordTable = null, recordId = null;
 async function openRecord(id) {
   const { meta, data } = await call('load', { id });
   const root = $('#record'), series = new Map(data.series.map(s => [s.info.key, s]));
@@ -387,11 +389,12 @@ async function openRecord(id) {
       meta.partial && h('div', { class: 'notice warning' }, 'O programa foi interrompido durante esta gravação. Aqui está o que tinha sido salvo até então.'),
       meta.gaps > 0 && h('div', { class: 'notice' }, `A leitura dos sensores ficou ${duration(meta.gapSeconds)} fora do ar. Esse trecho aparece vazio no gráfico e não entra na média.`)) : '',
     h('div', { class: 'tiles' }, tiles), h('div', { class: 'split' }, charts, list));
+  recordId = id;
   show('record');
 
   recordBoard?.destroy();
   recordBoard = new Board(charts, { onRemove: key => pick(key) });
-  const table = new SensorTable(list, [{ title: 'Mín.' }, { title: 'Média', strong: true }, { title: 'Máx.' }], key => pick(key));
+  const table = recordTable = new SensorTable(list, [{ title: 'Mín.' }, { title: 'Média', strong: true }, { title: 'Máx.' }], key => pick(key));
   table.setSensors(data.series.map(s => s.info));
   for (const s of data.series) table.setRow(s.info.key, [val(s.info, s.stats?.min), full(s.info, s.stats?.avg, true), val(s.info, s.stats?.max)]);
   recordSelection.ensure(k => series.get(k)?.info, defaultKeys(data.series, meta.highlights));
@@ -415,7 +418,7 @@ function defaultKeys(series, highlights) {
 
 // ================= Comparar =================
 const chosen = { before: null, after: null };
-let compareBoard = null, compareRun = 0;
+let compareBoard = null, compareTable = null, compareRun = 0;
 async function openCompare(before, after) {
   const { sessions } = await call('list');
   const exists = id => sessions.some(s => s.id === id);
@@ -516,7 +519,7 @@ function renderComparison(root, { result, before, after }) {
   const columns = [{ title: 'Antes', hint: 'Média do registro de antes' }, { title: 'Agora', hint: 'Média do registro de agora' },
     { title: 'Dif. mín.', hint: 'Diferença entre os valores mínimos' }, { title: 'Dif. média', hint: 'Diferença entre as médias', strong: true }, { title: 'Dif. máx.', hint: 'Diferença entre os valores máximos' }];
   if (adjusted) columns.push({ title: 'Dif. ajustada', hint: 'Diferença entre as médias, descontando a mudança do ambiente', strong: true });
-  const table = new SensorTable(list, columns, key => pick(key), 'temp');
+  const table = compareTable = new SensorTable(list, columns, key => pick(key), 'temp');
   table.setSensors(rows.map(r => r.info));
   for (const r of rows) {
     const verdict = r.verdict === 'better' || r.verdict === 'worse' ? r.verdict : 'plain';
@@ -587,6 +590,41 @@ async function openSettings() {
 }
 $('#update-badge').addEventListener('click', guard(openSettings));
 
+// ================= Pausa em segundo plano =================
+/** O que a tela atual tem de próprio: o quadro de gráficos e a tabela. */
+const viewParts = () => ({ monitor: [liveBoard, liveTable], record: [recordBoard, recordTable], compare: [compareBoard, compareTable] })[view] ?? [];
+
+/**
+ * Chamada pelo C# antes de fechar o navegador com a janela escondida. Devolve o necessário para refazer a tela,
+ * ou nada se houver algo que não dá para refazer; nesse caso o navegador continua aberto.
+ */
+window.pageState = () => {
+  const [board, table] = viewParts(), field = document.activeElement;
+  const typing = field?.matches('input:not([type=checkbox], [type=search])') && !field.closest('#recorder');
+  if (early || busy() || typing || $('#dialog').open || board?.zoomed || document.querySelector('main > section:not([hidden]) details[open]')) return null;
+  return {
+    view, recordId, compareSensor, chosen, draft, picked: [...picked], live: liveTable.state,
+    liveColors: [...liveSelection.colors], recordColors: [...recordSelection.colors],
+    table: table?.state, focused: board?.focused, scroll: $('main').scrollTop,
+  };
+};
+
+async function restorePage(p) {
+  picked.clear();
+  for (const id of p.picked) picked.add(id);
+  Object.assign(chosen, p.chosen);
+  compareSensor = p.compareSensor;
+  liveTable.restore(p.live);
+  if (p.view === 'records') await openRecords();
+  else if (p.view === 'record') await openRecord(p.recordId);
+  else if (p.view === 'compare') await openCompare();
+  else if (p.view === 'settings') await openSettings();
+  const [board, table] = viewParts();
+  if (p.view !== 'monitor') table?.restore(p.table);
+  board?.focus(p.focused);
+  $('main').scrollTop = p.scroll;
+}
+
 // ================= Início =================
 on('update', u => { setup.update = u; renderUpdate(); });
 on('state', setState);
@@ -596,10 +634,27 @@ on('recording', r => { if (r ? r.id !== finishedId : live.recording) setRecordin
 on('autoStopped', guard(finished));
 on('error', text => toast(text, true));
 
-const first = await call('init');
+const first = await call('init', { full: true });
+const page = first.page;
+if (page) {
+  Object.assign(draft, page.draft);
+  liveSelection.colors = new Map(page.liveColors);
+  recordSelection.colors = new Map(page.recordColors);
+}
 if (first.demo) { document.body.dataset.demo = '1'; $('#demo-badge').hidden = false; }
 setCatalog(first.catalog);
+if (first.catalog && first.last) {
+  live.times = first.history.times.map(t => t / 1000);
+  first.catalog.sensors.forEach((s, i) => live.buffers.set(s.key, first.history.values[i]));
+  live.last = first.last;
+}
 setRecording(first.recording);
 setState(first.state);
+const waiting = early.filter(t => t.time > (first.last?.time ?? 0));
+early = null;
+waiting.forEach(onTick);
+drawLive();
+if (page) await guard(restorePage)(page);
+if (first.finished) await guard(finished)(first.finished);
 Object.assign(setup, await call('settings')); // a busca pode ter terminado antes de a tela abrir
 renderUpdate();

@@ -17,7 +17,7 @@ export class SensorTable {
     this.type = pick(TYPES, 'Tipo de sensor', type);
     this.none = h('div', { class: 'none', hidden: true }, 'Nenhum sensor corresponde ao filtro.');
     this.table = h('table', { class: 'grid' });
-    root.replaceChildren(h('div', { class: 'filters' }, this.search, this.hw, this.type), h('div', { class: 'scroll' }, this.table, this.none));
+    root.replaceChildren(h('div', { class: 'filters' }, this.search, this.hw, this.type), this.scroll = h('div', { class: 'scroll' }, this.table, this.none));
   }
 
   setSensors(sensors) {
@@ -65,6 +65,20 @@ export class SensorTable {
       any ||= visible > 0;
     }
     this.none.hidden = any;
+  }
+
+  /** Busca, filtros, grupos fechados e rolagem, para refazer a tabela igual. */
+  get state() {
+    return { search: this.search.value, hw: this.hw.value, type: this.type.value, closed: [...this.closed], scroll: this.scroll.scrollTop };
+  }
+  restore(s) {
+    if (!s) return;
+    this.search.value = s.search;
+    this.hw.value = s.hw;
+    this.type.value = s.type;
+    this.closed = new Set(s.closed);
+    this.filter();
+    this.scroll.scrollTop = s.scroll;
   }
 
   /** cells: textos na ordem das colunas; um item pode ser { text, class }. */
