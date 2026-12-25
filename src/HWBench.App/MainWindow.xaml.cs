@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     /// <summary>Última etapa antes de sair. Falso cancela a saída.</summary>
     public Func<bool> ReadyToQuit { get; set; } = () => true;
     public event Action? Hidden;
+    /// <summary>Porta por onde os testes controlam a interface. Nula no uso normal.</summary>
+    public int? DebugPort { get; init; }
 
     public MainWindow(Bridge bridge, bool demo, string browserData)
     {
@@ -85,7 +87,8 @@ public partial class MainWindow : Window
         try
         {
             Root.Children.Insert(0, web);
-            var environment = await CoreWebView2Environment.CreateAsync(null, _browserData);
+            var environment = await CoreWebView2Environment.CreateAsync(null, _browserData,
+                new CoreWebView2EnvironmentOptions(DebugPort is { } port ? "--remote-debugging-port=" + port : null));
             await web.EnsureCoreWebView2Async(environment);
         }
         catch (Exception e)

@@ -82,7 +82,7 @@ public class UiTests
             var exe = Path.Combine(AppContext.BaseDirectory.Replace(Path.Combine("tests", "HWBench.Tests"), Path.Combine("src", "HWBench.App")), "HWBench.exe");
             var info = new ProcessStartInfo(exe, "--demo") { UseShellExecute = false };
             info.Environment["HWBENCH_DADOS"] = app.Folder;
-            info.Environment["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=" + app._port;
+            info.Environment["HWBENCH_PORTA"] = app._port.ToString();
             app.Process = Process.Start(info)!;
             await app.Until("document.querySelector('#recorder .btn.primary')?.disabled === false");
             return app;
@@ -146,7 +146,17 @@ public class UiTests
                 }
                 await Task.Delay(200);
             }
-            throw new TimeoutException("Não aconteceu a tempo: " + condition, last);
+            throw new TimeoutException($"Não aconteceu a tempo: {condition}\n{Describe()}", last);
+        }
+
+        /// <summary>O estado do programa, para entender uma falha que só acontece no GitHub.</summary>
+        private string Describe()
+        {
+            Process.Refresh();
+            var log = Path.Combine(Folder, "erros.log");
+            return (Process.HasExited ? $"Programa encerrado com o código {Process.ExitCode}." : $"Programa aberto, janela \"{Process.MainWindowTitle}\", respondendo: {Process.Responding}.")
+                + $"\nProcessos do WebView2: {System.Diagnostics.Process.GetProcessesByName("msedgewebview2").Length}. Pasta: {string.Join(", ", Directory.GetFileSystemEntries(Folder).Select(Path.GetFileName))}"
+                + $"\nerros.log: {(File.Exists(log) ? File.ReadAllText(log) : "vazio")}";
         }
 
         public async Task Click(string selector, int times = 1)

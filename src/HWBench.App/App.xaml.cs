@@ -60,7 +60,11 @@ public partial class App : Application
         if (!demo && File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"))) _updater = CreateUpdater(Path.Combine(root, "atualizacao"));
 
         var bridge = new Bridge(_engine, store, demo, _settings, _updater);
-        var window = new MainWindow(bridge, demo, Path.Combine(root, "webview"));
+        var window = new MainWindow(bridge, demo, Path.Combine(root, "webview"))
+        {
+            // Como administrador, o WebView2 ignora a variável de ambiente dele, então a porta passa por aqui.
+            DebugPort = testFolder is not null && int.TryParse(Environment.GetEnvironmentVariable("HWBENCH_PORTA"), out var port) ? port : null,
+        };
         MainWindow = window;
         _tray = new TrayIcon(window.Title, window.Reveal, window.Quit) { Visible = _settings.Current.KeepInBackground };
         bridge.SettingsChanged += s =>
