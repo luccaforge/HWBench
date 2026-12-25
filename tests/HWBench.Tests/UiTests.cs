@@ -68,6 +68,7 @@ public class UiTests
     public async Task Volta_da_bandeja_com_a_tela_e_o_historico_iguais()
     {
         await using var app = await RunningApp.Open(sleepSeconds: 1);
+        await app.Until("!!document.querySelector('#live-charts button.who')"); // o gráfico só existe depois da primeira leitura
         await app.Eval("""
             const type = (s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('input')); };
             type('#recorder input', 'Meu rascunho'); type('#recorder .ambient input', '25,5'); type('#live-table input', 'core');
