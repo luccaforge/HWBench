@@ -89,6 +89,10 @@ export function parseAmbient(input) {
 }
 export const ambientText = v => v == null ? '' : num(v, v % 1 ? 1 : 0);
 
+const WORKLOADS = { game: 'Jogo', stressTest: 'Teste de estresse', program: 'Programa' };
+/** "Jogo: Elden Ring". Vazio se nada foi identificado. */
+export const workloadText = w => w ? `${WORKLOADS[w.kind]}: ${w.name}` : '';
+
 // ---------- Avisos ----------
 export function toast(text, error = false) {
   for (const old of $('#toasts').children) if (old.textContent === text) old.remove();

@@ -129,6 +129,9 @@ public static class Comparer
         var notices = new List<Notice>();
         var bySlot = rows.Where(r => r.Slot is not null).ToDictionary(r => r.Slot!);
 
+        if (before.Workload is { } old && after.Workload is { } now && !old.SameAs(now))
+            notices.Add(new("warning", $"Os registros são de cargas diferentes: {old.Name} antes e {now.Name} agora. Para uma comparação justa, repita o mesmo jogo ou teste."));
+
         foreach (var (slot, part) in new[] { ("gpuPower", "GPU"), ("cpuPower", "CPU") })
         {
             if (!bySlot.TryGetValue(slot, out var r) || r.Before.Avg <= 0) continue;

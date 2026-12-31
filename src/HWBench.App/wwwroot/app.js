@@ -1,4 +1,4 @@
-import { h, $, on, call, busy, num, val, full, signed, clock, duration, when, deviceName, unitOf, parseAmbient, ambientText, toast, guard, confirmDialog } from './util.js';
+import { h, $, on, call, busy, num, val, full, signed, clock, duration, when, deviceName, unitOf, parseAmbient, ambientText, workloadText, toast, guard, confirmDialog } from './util.js';
 import { Board, chartGroup, COLORS, BEFORE, AFTER } from './charts.js';
 import { SensorTable } from './table.js';
 
@@ -236,6 +236,7 @@ function renderRecorder() {
   if (r) {
     recParts.clock.textContent = clock(r.elapsed);
     recParts.info.textContent = (r.limit ? `Para sozinho em ${clock(Math.max(0, r.limit - r.elapsed))}` : 'Sem tempo definido') + `, ${num(r.samples)} ${r.samples === 1 ? 'leitura' : 'leituras'}`;
+    recParts.workload.textContent = workloadText(r.workload) || 'Identificando o jogo ou teste…';
     if (r.limit) recParts.bar.style.width = Math.min(100, r.elapsed / r.limit * 100) + '%';
   } else recParts.start.disabled = starting || live.state !== 'connected';
 }
@@ -271,9 +272,9 @@ function buildActive(form, r) {
   // Aparece no lugar de "Iniciar gravação": o segundo clique de um clique duplo não pode encerrar tudo.
   const stop = h('button', { class: 'btn stop', disabled: true }, 'Parar e salvar');
   setTimeout(() => { stop.disabled = false; }, 1000);
-  recParts = { clock: h('span'), info: h('span'), bar: h('i') };
+  recParts = { clock: h('span'), info: h('span'), workload: h('span', { class: 'workload' }), bar: h('i') };
   form.replaceChildren(h('div', { class: 'clock' }, h('i', { class: 'dot' }), recParts.clock),
-    h('div', { class: 'about' }, h('b', {}, r.name), recParts.info, r.limit && h('div', { class: 'progress' }, recParts.bar)),
+    h('div', { class: 'about' }, h('b', {}, r.name), recParts.info, recParts.workload, r.limit && h('div', { class: 'progress' }, recParts.bar)),
     stop);
   form.onsubmit = guard(async e => {
     e.preventDefault();
@@ -326,7 +327,7 @@ async function openRecords() {
       e.target.checked ? picked.add(s.id) : picked.delete(s.id);
       refresh();
     } })),
-    h('td', { class: 'title' }, h('button', { onclick: guard(() => openRecord(s.id)) }, s.name), s.partial && h('div', {}, h('small', {}, 'Recuperado de uma gravação interrompida'))),
+    h('td', { class: 'title' }, h('button', { onclick: guard(() => openRecord(s.id)) }, s.name), s.workload && h('div', {}, h('small', {}, workloadText(s.workload))), s.partial && h('div', {}, h('small', {}, 'Recuperado de uma gravação interrompida'))),
     h('td', {}, when(s.startedAt)), h('td', {}, duration(s.durationSeconds)), h('td', {}, s.ambient == null ? '–' : ambientText(s.ambient) + ' °C'),
     cell(s, 'gpuTemp'), cell(s, 'gpuHotspot'), cell(s, 'cpuTemp'),
     h('td', {}, h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: guard(() => openRecord(s.id)) }, 'Abrir'), h('button', { class: 'btn danger', onclick: guard(() => remove(s)) }, 'Excluir')))));
@@ -384,7 +385,7 @@ async function openRecord(id) {
     h('div', { class: 'meta' }, h('label', { class: 'field title' }, h('span', {}, 'Nome do registro'), name),
       h('label', { class: 'field' }, h('span', {}, 'Ambiente'), h('div', { class: 'degrees' }, ambient)),
       h('label', { class: 'field note' }, h('span', {}, 'Observação'), note)),
-    h('p', { class: 'facts-line' }, `${when(meta.startedAt)}, ${duration(meta.durationSeconds)} de gravação, ${num(meta.sensorCount)} sensores, ${num(meta.sampleCount)} leituras`),
+    h('p', { class: 'facts-line' }, `${when(meta.startedAt)}, ${duration(meta.durationSeconds)} de gravação, ${num(meta.sensorCount)} sensores, ${num(meta.sampleCount)} leituras`, meta.workload && [h('br'), workloadText(meta.workload)]),
     meta.gaps || meta.partial ? h('div', { class: 'notices' },
       meta.partial && h('div', { class: 'notice warning' }, 'O programa foi interrompido durante esta gravação. Aqui está o que tinha sido salvo até então.'),
       meta.gaps > 0 && h('div', { class: 'notice' }, `A leitura dos sensores ficou ${duration(meta.gapSeconds)} fora do ar. Esse trecho aparece vazio no gráfico e não entra na média.`)) : '',
@@ -452,7 +453,7 @@ async function openCompare(before, after) {
       select.value = s.id;
       ambient.value = ambientText(s.ambient);
       ambient.removeAttribute('aria-invalid');
-      about.textContent = duration(s.durationSeconds) + ' de gravação' + (s.note ? '. ' + s.note : '');
+      about.textContent = duration(s.durationSeconds) + ' de gravação' + (s.workload ? '. ' + workloadText(s.workload) : '') + (s.note ? '. ' + s.note : '');
     };
     ambient.addEventListener('change', guard(async () => {
       const s = current(), value = parseAmbient(ambient);

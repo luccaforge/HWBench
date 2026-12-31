@@ -52,7 +52,7 @@ public partial class App : Application
         _settings = new SettingsStore(Path.Combine(root, "config.json"));
         var store = new SessionStore(Path.Combine(root, "registros"));
         ISensorSource source = demo ? new DemoSource(improved) : new HwinfoReader();
-        _engine = new MonitorEngine(source, store);
+        _engine = new MonitorEngine(source, store, demo ? new DemoWorkload() : new GpuWorkloadSource());
         _engine.Failed += Log.Write;
         _engine.Cycled += KeepAwake;
 

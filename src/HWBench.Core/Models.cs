@@ -62,6 +62,8 @@ public sealed record SessionMeta
     /// <summary>Verdadeiro enquanto a gravação não foi encerrada normalmente.</summary>
     public bool Partial { get; init; }
     public IReadOnlyList<Highlight> Highlights { get; init; } = [];
+    /// <summary>O que mais usou a GPU; nulo se nada se destacou ou se o registro é anterior a esta detecção.</summary>
+    public Workload? Workload { get; init; }
 }
 
 public sealed record SensorSeries

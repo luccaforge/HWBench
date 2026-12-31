@@ -39,8 +39,8 @@ public static class HwinfoProcess
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>O HWiNFO roda como administrador, então Process.MainModule não funciona aqui.</summary>
-    private static string? ExecutablePath(int processId)
+    /// <summary>O HWiNFO e alguns jogos rodam como administrador, então Process.MainModule não funciona aqui.</summary>
+    internal static string? ExecutablePath(int processId)
     {
         const int queryLimitedInformation = 0x1000;
         var handle = OpenProcess(queryLimitedInformation, false, processId);

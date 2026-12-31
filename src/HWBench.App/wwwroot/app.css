@@ -84,6 +84,7 @@ input:not([type="checkbox"]), select { height: 41px; }
 .recorder .about { flex: 1 1 200px; min-width: 0; }
 .recorder .about b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recorder .about span { color: var(--muted); }
+.recorder .about .workload { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress { height: 4px; background: var(--hover); border-radius: 2px; margin-top: 8px; overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--accent); }
 

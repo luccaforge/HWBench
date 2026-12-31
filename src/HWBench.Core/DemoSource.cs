@@ -1,5 +1,11 @@
 namespace HWBench.Core;
 
+/// <summary>Carga simulada, para a demonstração não mostrar o que está aberto no PC.</summary>
+public sealed class DemoWorkload : IWorkloadSource
+{
+    public IReadOnlyList<WorkloadSample> Read() => [new(new Workload("Teste simulado", WorkloadKind.StressTest, "demo"), 95)];
+}
+
 /// <summary>Sensores simulados, para conhecer o programa sem o HWiNFO.</summary>
 public sealed class DemoSource(bool improved) : ISensorSource
 {

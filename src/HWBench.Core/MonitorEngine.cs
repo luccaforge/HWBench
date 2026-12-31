@@ -4,7 +4,7 @@ namespace HWBench.Core;
 
 public sealed record LiveCatalog(IReadOnlyList<SensorInfo> Sensors, IReadOnlyDictionary<string, int> Metrics);
 
-public sealed record RecordingState(string Id, string Name, double Elapsed, double? Limit, int Samples, int Gaps);
+public sealed record RecordingState(string Id, string Name, double Elapsed, double? Limit, int Samples, int Gaps, Workload? Workload);
 
 public sealed record LiveTick(long Time, IReadOnlyList<double?> Values, IReadOnlyList<SensorStats?> Stats, RecordingState? Recording);
 
@@ -17,9 +17,10 @@ public sealed record RecordingRequest(string Name, string Note, double? Ambient,
 /// Consulta a fonte de sensores em segundo plano, mantém as estatísticas ao vivo e conduz a gravação.
 /// Os eventos são disparados na thread do motor.
 /// </summary>
-public sealed class MonitorEngine(ISensorSource source, SessionStore store) : IDisposable
+public sealed class MonitorEngine(ISensorSource source, SessionStore store, IWorkloadSource? workloads = null) : IDisposable
 {
     private const double StaleAfterSeconds = 15;
+    private const double WorkloadIntervalSeconds = 5;
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
 
     private readonly Lock _gate = new();
@@ -39,7 +40,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
 
     private Recorder? _recorder;
     private RecordingRequest? _request;
-    private double _recordStart, _nextPartialSave;
+    private double _recordStart, _nextPartialSave, _nextWorkload;
 
     public event Action<SourceState>? StateChanged;
     public event Action<LiveCatalog>? CatalogChanged;
@@ -98,6 +99,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
             _request = request;
             _recordStart = now;
             _nextPartialSave = now + 60;
+            _nextWorkload = now;
             ResetStats();
             return Describe(now)!;
         }
@@ -169,6 +171,21 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
             }
         }
         foreach (var e in events) e();
+        DetectWorkload(now);
+    }
+
+    /// <summary>Só durante a gravação, e fora da trava: descobrir o nome de um jogo pode ler o disco.</summary>
+    private void DetectWorkload(double now)
+    {
+        Recorder? recorder;
+        lock (_gate)
+        {
+            recorder = _recorder;
+            if (workloads is null || recorder is null || now < _nextWorkload) return;
+            _nextWorkload = now + WorkloadIntervalSeconds;
+        }
+        if (workloads.Read() is not { } samples) return;
+        lock (_gate) recorder.Workloads.Add(samples);
     }
 
     private void Accept(Snapshot snap, double now, List<Action> events)
@@ -235,7 +252,7 @@ public sealed class MonitorEngine(ISensorSource source, SessionStore store) : ID
     private void ResetStats() => _stats = _sensors.Select(_ => new StatsAccumulator()).ToArray();
 
     private RecordingState? Describe(double now) => _recorder is null ? null
-        : new RecordingState(_recorder.Id, _request!.Name, now - _recordStart, _request.LimitSeconds, _recorder.SampleCount, _recorder.Gaps);
+        : new RecordingState(_recorder.Id, _request!.Name, now - _recordStart, _request.LimitSeconds, _recorder.SampleCount, _recorder.Gaps, _recorder.Workloads.Main);
 
     /// <summary>Encerra o motor. Uma gravação em andamento é salva.</summary>
     public void Dispose()

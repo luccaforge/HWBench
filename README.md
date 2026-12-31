@@ -10,6 +10,7 @@ O HWBench é um programa gratuito para Windows que grava os sensores lidos pelo 
 
 - **Monitora ao vivo** temperatura, hotspot, uso, consumo, ventoinha e clock da GPU e da CPU, além de todos os outros sensores que o HWiNFO enxerga.
 - **Grava sessões** com tempo definido ou livre, com nome, observação e temperatura do ambiente.
+- **Identifica o jogo ou teste** que mais usou a placa de vídeo durante a gravação, coloca no registro e avisa se você comparar cargas diferentes.
 - **Mostra gráficos** com mínimo, média e máximo dos sensores que você escolher.
 - **Compara dois registros** lado a lado e diz se cada temperatura melhorou, piorou ou não teve mudança relevante.
 - **Exporta para CSV**, para abrir no Excel ou em outra planilha.
@@ -48,6 +49,10 @@ Com mais de uma GPU, os destaques e a comparação usam a dedicada. Os sensores 
 - **Continuar em segundo plano ao fechar** (ligada): o X só esconde a janela. Clique no ícone ao lado do relógio para voltar. Para encerrar, clique nele com o botão direito e escolha **Sair**. Desligada, o X encerra o programa e salva a gravação em andamento.
 - **Atualizar automaticamente** (ligada): procura uma versão nova ao abrir e a cada 6 horas, baixa o instalador e confere o SHA-256 informado pelo GitHub, ao baixar e de novo antes de instalar. A instalação acontece quando você sai do programa ou clica em **Reiniciar e atualizar**, nunca durante uma gravação.
 
+## Como o jogo ou teste é identificado
+
+Durante a gravação, o HWBench consulta a cada 5 segundos quanto cada programa usa a GPU, o mesmo dado do Gerenciador de Tarefas. Fica no registro o que mais usou, se a média passar de 10%. Vídeo e cópia de memória não contam. O nome vem da Steam, do executável ou da janela. Registros de versões anteriores continuam sem essa informação.
+
 ## Como a comparação é feita
 
 - Diferença = agora − antes, para mínimo, média e máximo.
@@ -72,5 +77,5 @@ powershell -ExecutionPolicy Bypass -File tools/build-installer.ps1   # testes + 
 Para lançar uma versão, aumente `Version` em `HWBench.App.csproj`, gere o instalador e publique a release. Os testes também rodam no GitHub a cada envio. A tag precisa ser `v` mais a mesma versão, e o arquivo precisa se chamar `HWBench-Setup.exe`: é assim que o programa instalado encontra a atualização.
 
 ```powershell
-gh release create v1.3.0 dist/HWBench-Setup.exe --title "HWBench 1.3.0" --notes "O que mudou"
+gh release create v1.4.0 dist/HWBench-Setup.exe --title "HWBench 1.4.0" --notes "O que mudou"
 ```

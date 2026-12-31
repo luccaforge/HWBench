@@ -24,6 +24,7 @@ public sealed class Recorder(string id, string name, string note, double? ambien
     public string Id => id;
     public int SampleCount { get; private set; }
     public int Gaps => _gaps;
+    public WorkloadTracker Workloads { get; } = new();
 
     public void Add(double t, Snapshot snapshot)
     {
@@ -93,6 +94,7 @@ public sealed class Recorder(string id, string name, string note, double? ambien
             GapSeconds = Math.Round(gapSeconds, 1),
             Partial = partial,
             Highlights = BuildHighlights(series),
+            Workload = Workloads.Main,
         };
         return new Session(meta, new SessionData { Times = _times.ToArray(), Series = series });
     }
